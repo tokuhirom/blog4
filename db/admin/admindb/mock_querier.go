@@ -248,6 +248,21 @@ func (mr *MockQuerierMockRecorder) GetEntriesByLinkedTitle(ctx, dstTitle any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetEntriesByLinkedTitle", reflect.TypeOf((*MockQuerier)(nil).GetEntriesByLinkedTitle), ctx, dstTitle)
 }
 
+// GetEntryForLinkUpdate mocks base method.
+func (m *MockQuerier) GetEntryForLinkUpdate(ctx context.Context, path string) (GetEntryForLinkUpdateRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetEntryForLinkUpdate", ctx, path)
+	ret0, _ := ret[0].(GetEntryForLinkUpdateRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetEntryForLinkUpdate indicates an expected call of GetEntryForLinkUpdate.
+func (mr *MockQuerierMockRecorder) GetEntryForLinkUpdate(ctx, path any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetEntryForLinkUpdate", reflect.TypeOf((*MockQuerier)(nil).GetEntryForLinkUpdate), ctx, path)
+}
+
 // GetEntryImageByPath mocks base method.
 func (m *MockQuerier) GetEntryImageByPath(ctx context.Context, path string) (EntryImage, error) {
 	m.ctrl.T.Helper()
@@ -368,6 +383,21 @@ func (mr *MockQuerierMockRecorder) InsertEntryLink(ctx, arg any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertEntryLink", reflect.TypeOf((*MockQuerier)(nil).InsertEntryLink), ctx, arg)
 }
 
+// ListAllEntryLinks mocks base method.
+func (m *MockQuerier) ListAllEntryLinks(ctx context.Context) ([]EntryLink, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListAllEntryLinks", ctx)
+	ret0, _ := ret[0].([]EntryLink)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListAllEntryLinks indicates an expected call of ListAllEntryLinks.
+func (mr *MockQuerierMockRecorder) ListAllEntryLinks(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListAllEntryLinks", reflect.TypeOf((*MockQuerier)(nil).ListAllEntryLinks), ctx)
+}
+
 // ListCachedAsins mocks base method.
 func (m *MockQuerier) ListCachedAsins(ctx context.Context) ([]string, error) {
 	m.ctrl.T.Helper()
@@ -381,6 +411,21 @@ func (m *MockQuerier) ListCachedAsins(ctx context.Context) ([]string, error) {
 func (mr *MockQuerierMockRecorder) ListCachedAsins(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListCachedAsins", reflect.TypeOf((*MockQuerier)(nil).ListCachedAsins), ctx)
+}
+
+// ListEntryBodies mocks base method.
+func (m *MockQuerier) ListEntryBodies(ctx context.Context) ([]ListEntryBodiesRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListEntryBodies", ctx)
+	ret0, _ := ret[0].([]ListEntryBodiesRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListEntryBodies indicates an expected call of ListEntryBodies.
+func (mr *MockQuerierMockRecorder) ListEntryBodies(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListEntryBodies", reflect.TypeOf((*MockQuerier)(nil).ListEntryBodies), ctx)
 }
 
 // ListPublicEntryBodiesWithAsin mocks base method.

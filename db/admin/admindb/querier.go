@@ -24,6 +24,8 @@ type Querier interface {
 	GetAllEntryTitles(ctx context.Context) ([]string, error)
 	GetAmazonImageUrlByAsin(ctx context.Context, asin string) (sql.NullString, error)
 	GetEntriesByLinkedTitle(ctx context.Context, dstTitle string) ([]Entry, error)
+	// 同じエントリのリンク更新が並行したときに、古い本文で上書きしないように行ロックを取る
+	GetEntryForLinkUpdate(ctx context.Context, path string) (GetEntryForLinkUpdateRow, error)
 	GetEntryImageByPath(ctx context.Context, path string) (EntryImage, error)
 	GetEntryImageNotProcessedEntries(ctx context.Context) ([]Entry, error)
 	GetEntryVisibility(ctx context.Context, path string) (GetEntryVisibilityRow, error)
@@ -31,9 +33,11 @@ type Querier interface {
 	GetSession(ctx context.Context, sessionID string) (AdminSession, error)
 	InsertAmazonProductDetail(ctx context.Context, arg InsertAmazonProductDetailParams) (int64, error)
 	InsertEntryImage(ctx context.Context, arg InsertEntryImageParams) (int64, error)
-	// TODO batch insert
+	// IGNORE: dst_title の照合順序で同一とみなされるリンク (表記揺れ) は 1 件にまとめる
 	InsertEntryLink(ctx context.Context, arg InsertEntryLinkParams) (int64, error)
+	ListAllEntryLinks(ctx context.Context) ([]EntryLink, error)
 	ListCachedAsins(ctx context.Context) ([]string, error)
+	ListEntryBodies(ctx context.Context) ([]ListEntryBodiesRow, error)
 	ListPublicEntryBodiesWithAsin(ctx context.Context) ([]string, error)
 	UpdateEntryBody(ctx context.Context, arg UpdateEntryBodyParams) (int64, error)
 	UpdateEntryTitle(ctx context.Context, arg UpdateEntryTitleParams) (int64, error)

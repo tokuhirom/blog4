@@ -36,7 +36,7 @@ db-root:
 
 # Install e2e test dependencies
 e2e-install:
-	cd e2e && npm install
+	cd e2e && npm ci
 
 # Install Playwright browsers for e2e tests
 e2e-install-browsers:
@@ -52,9 +52,9 @@ e2e-test-ui:
 
 # Install admin frontend dependencies
 admin-install:
-	cd admin && npm install
+	cd admin && npm ci
 
-# Build admin frontend (CodeMirror bundle)
+# Build admin frontend
 admin-build:
 	cd admin && npm run build
 
@@ -75,5 +75,5 @@ help:
 	@echo "  e2e-test               - Run e2e tests"
 	@echo "  e2e-test-ui            - Run e2e tests in UI mode"
 	@echo "  admin-install          - Install admin frontend dependencies"
-	@echo "  admin-build            - Build admin frontend (CodeMirror)"
+	@echo "  admin-build            - Build admin frontend"
 	@echo "  help                   - Show this help message"

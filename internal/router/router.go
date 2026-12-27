@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/tokuhirom/blog4/internal"
+	"github.com/tokuhirom/blog4/internal/entrylink"
 	"github.com/tokuhirom/blog4/internal/public"
 	"github.com/tokuhirom/blog4/internal/sobs"
 
@@ -63,7 +64,7 @@ func BuildRouter(cfg internal.Config, sqlDB *sql.DB, sobsClient *sobs.SobsClient
 	// Setup admin routes
 	adminQueries := admindb.New(sqlDB)
 	adminGroup := r.Group("/admin")
-	admin.SetupAdminRoutes(adminGroup, adminQueries, sobsClient, cfg)
+	admin.SetupAdminRoutes(adminGroup, adminQueries, entrylink.NewUpdater(sqlDB), sobsClient, cfg)
 
 	// Setup public routes
 	publicQueries := publicdb.New(sqlDB)

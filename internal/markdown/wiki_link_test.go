@@ -116,5 +116,4 @@ func TestWikiNode_Kind(t *testing.T) {
 
 // Note: WikiRenderer.Render is difficult to test in isolation because it requires
 // a proper util.BufWriter interface implementation from goldmark.
-// This is documented in ISSUES.md for future refactoring.
 // Integration tests would be more appropriate for testing the rendering functionality.

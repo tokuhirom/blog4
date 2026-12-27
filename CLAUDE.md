@@ -151,7 +151,7 @@ Preact-based admin interface with server-side rendering and JSON APIs:
 ### Entry Images
 - Generated automatically via worker (`entry_image_worker.go`)
 - Stored in S3-compatible storage
-- Puppeteer-based screenshot generation
+- OG images are rendered in Go (`/internal/ogimage`)
 
 ## Common Development Tasks
 
@@ -181,19 +181,15 @@ See `docker-compose.yml` for the complete list and default values.
 - On macOS 15+, may encounter `strchrnul` compilation error
 - This is a known issue with pg_query_go dependency
 
-### TypeSpec Compilation Errors
-- Ensure using TypeSpec v0.67.2+
-- Object literals in decorators must use `#{}` syntax
-
 ### Frontend Build Issues
-- Run `pnpm install` in `/web/admin/`
-- Check Node.js version compatibility (v18+)
+- Run `make admin-install`, then `make admin-build`
+- Commit the rebuilt bundles in `/admin/static/` and the templates that reference them
 
 ## Deployment
 - Uses Docker with multi-stage build
-- Deployed on Sakura Cloud App Run
+- `main` is published as `ghcr.io/tokuhirom/blog4` by `.github/workflows/publish-image.yml` and runs on a VPS
 - Health check endpoint: `/healthz`
-- Backup runs daily via cron job to S3
+- Backup runs daily inside the server process (`/internal/backup.go`) and is stored in S3
 
 ## Git Workflow Best Practices
 

@@ -17,6 +17,7 @@ import (
 	"github.com/tokuhirom/blog4/db/admin/admindb"
 	"github.com/tokuhirom/blog4/internal"
 	"github.com/tokuhirom/blog4/internal/amazon"
+	"github.com/tokuhirom/blog4/internal/entrylink"
 	"github.com/tokuhirom/blog4/internal/router"
 	"github.com/tokuhirom/blog4/internal/sobs"
 )
@@ -76,6 +77,15 @@ func DoMain() error {
 	})()
 
 	startAmazonWorker(&cfg, sqlDB)
+	// entry_link を本文に合わせ直す。更新処理が抜けていた期間に保存された記事もここで直る
+	go func() {
+		updated, err := entrylink.NewUpdater(sqlDB).UpdateAll(context.Background())
+		if err != nil {
+			slog.Error("failed to update entry links", slog.Int("updated", updated), slog.Any("error", err))
+			return
+		}
+		slog.Info("entry links are up to date", slog.Int("updated", updated))
+	}()
 
 	// Start the server
 	slog.Info("Starting server", slog.String("url", "http://localhost:8181/"))
