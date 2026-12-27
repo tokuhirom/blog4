@@ -2,7 +2,7 @@ import { useRef, useEffect, useState, useCallback } from 'preact/hooks';
 import { createEditor, getContent, insertAtCursor } from '../../codemirror-editor.js';
 import { uploadImage, previewMarkdown } from '../api.js';
 
-export function BodyEditor({ initialBody, currentBody, onBodyChange, onFeedback }) {
+export function BodyEditor({ initialBody, currentBody, onBodyChange, onFullPaste, onFeedback }) {
     const containerRef = useRef(null);
     const editorRef = useRef(null);
     const [activeTab, setActiveTab] = useState('edit');
@@ -12,9 +12,14 @@ export function BodyEditor({ initialBody, currentBody, onBodyChange, onFeedback 
     useEffect(() => {
         if (!containerRef.current || editorRef.current) return;
 
-        const editor = createEditor(containerRef.current, initialBody, (content) => {
-            onBodyChange(content);
-        });
+        const editor = createEditor(
+            containerRef.current,
+            initialBody,
+            (content) => {
+                onBodyChange(content);
+            },
+            onFullPaste,
+        );
         editorRef.current = editor;
 
         containerRef.current.addEventListener('paste', async (event) => {

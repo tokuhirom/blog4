@@ -4,6 +4,7 @@ import { BodyEditor } from './components/BodyEditor.jsx';
 import { Sidebar } from './components/Sidebar.jsx';
 import { useAutoSave } from './hooks/useAutoSave.js';
 import * as api from './api.js';
+import { isPlaceholderTitle, splitLeadingTitle } from './pasted-title.js';
 
 function reducer(state, action) {
     switch (action.type) {
@@ -35,6 +36,9 @@ export function App({ initData }) {
 
     const updatedAtRef = useRef(state.updatedAt);
     const feedbackTimerRef = useRef(null);
+    const saveQueueRef = useRef(Promise.resolve());
+    const titleRef = useRef(state.title);
+    titleRef.current = state.title;
 
     const showFeedback = useCallback((feedback) => {
         dispatch({ type: 'SET_FEEDBACK', value: feedback });
@@ -70,23 +74,29 @@ export function App({ initData }) {
         return true;
     }, [showFeedback]);
 
-    const saveTitle = useCallback(async (title) => {
+    // Each save must send the updated_at returned by the previous one, so title and body saves
+    // must not overlap. Otherwise the later one is rejected as a conflict.
+    const enqueueSave = useCallback((save) => {
+        saveQueueRef.current = saveQueueRef.current.then(save);
+    }, []);
+
+    const saveTitle = useCallback((title) => enqueueSave(async () => {
         try {
             const data = await api.updateTitle(initData.path, title, updatedAtRef.current);
             handleApiResponse(data);
         } catch (err) {
             showFeedback({ type: 'error', message: `Failed to save title: ${err.message}` });
         }
-    }, [initData.path, handleApiResponse, showFeedback]);
+    }), [initData.path, enqueueSave, handleApiResponse, showFeedback]);
 
-    const saveBody = useCallback(async (body) => {
+    const saveBody = useCallback((body) => enqueueSave(async () => {
         try {
             const data = await api.updateBody(initData.path, body, updatedAtRef.current);
             handleApiResponse(data);
         } catch (err) {
             showFeedback({ type: 'error', message: `Failed to save body: ${err.message}` });
         }
-    }, [initData.path, handleApiResponse, showFeedback]);
+    }), [initData.path, enqueueSave, handleApiResponse, showFeedback]);
 
     const debouncedSaveTitle = useAutoSave(saveTitle, 500);
     const debouncedSaveBody = useAutoSave(saveBody, 800);
@@ -100,6 +110,15 @@ export function App({ initData }) {
         dispatch({ type: 'SET_BODY', value: body });
         debouncedSaveBody(body);
     }, [debouncedSaveBody]);
+
+    // Markdown pasted into an untitled entry usually starts with "# Title": move it to the title.
+    const handleFullPaste = useCallback((text) => {
+        if (!isPlaceholderTitle(titleRef.current)) return null;
+        const split = splitLeadingTitle(text);
+        if (!split) return null;
+        handleTitleChange(split.title);
+        return split.body;
+    }, [handleTitleChange]);
 
     const handleVisibilityChange = useCallback(async (visibility) => {
         try {
@@ -142,6 +161,7 @@ export function App({ initData }) {
                     initialBody={initData.body}
                     currentBody={state.body}
                     onBodyChange={handleBodyChange}
+                    onFullPaste={handleFullPaste}
                     onFeedback={reportFeedback}
                 />
             </div>
