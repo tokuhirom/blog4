@@ -139,7 +139,7 @@ For AI-assisted development with Claude Code, refer to [CLAUDE.md](./CLAUDE.md) 
 
 ## Deployment
 
-The application is deployed on Sakura Cloud App Run using Docker. See `Dockerfile` for the build configuration.
+Pushes to `main` publish a Docker image to `ghcr.io/tokuhirom/blog4`, and the application runs on a VPS from that image. See `Dockerfile` for the build configuration.
 
 ## License
 

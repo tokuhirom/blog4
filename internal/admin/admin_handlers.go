@@ -17,6 +17,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/tokuhirom/blog4/internal/entrylink"
 	"github.com/tokuhirom/blog4/internal/ogimage"
 	"github.com/tokuhirom/blog4/internal/sobs"
 
@@ -26,6 +27,7 @@ import (
 // AdminHandler handles admin pages and JSON APIs
 type AdminHandler struct {
 	queries              *admindb.Queries
+	linkUpdater          *entrylink.Updater
 	sobsClient           *sobs.SobsClient
 	adminUser            string
 	adminPassword        string
@@ -35,9 +37,10 @@ type AdminHandler struct {
 }
 
 // NewAdminHandler creates a new AdminHandler
-func NewAdminHandler(queries *admindb.Queries, sobsClient *sobs.SobsClient, adminUser, adminPassword string, isSecure bool, s3AttachmentsBaseUrl string, ogImageService *ogimage.Service) *AdminHandler {
+func NewAdminHandler(queries *admindb.Queries, linkUpdater *entrylink.Updater, sobsClient *sobs.SobsClient, adminUser, adminPassword string, isSecure bool, s3AttachmentsBaseUrl string, ogImageService *ogimage.Service) *AdminHandler {
 	return &AdminHandler{
 		queries:              queries,
+		linkUpdater:          linkUpdater,
 		sobsClient:           sobsClient,
 		adminUser:            adminUser,
 		adminPassword:        adminPassword,
@@ -230,6 +233,8 @@ func (h *AdminHandler) HandleShareTarget(c *gin.Context) {
 		}
 		return
 	}
+
+	h.updateEntryLinks(ctx, path)
 
 	slog.Info("created shared entry",
 		slog.String("title", title),

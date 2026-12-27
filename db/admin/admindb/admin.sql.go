@@ -236,6 +236,26 @@ func (q *Queries) GetEntriesByLinkedTitle(ctx context.Context, dstTitle string) 
 	return items, nil
 }
 
+const getEntryForLinkUpdate = `-- name: GetEntryForLinkUpdate :one
+SELECT title, body
+FROM entry
+WHERE path = ?
+FOR UPDATE
+`
+
+type GetEntryForLinkUpdateRow struct {
+	Title string
+	Body  string
+}
+
+// 同じエントリのリンク更新が並行したときに、古い本文で上書きしないように行ロックを取る
+func (q *Queries) GetEntryForLinkUpdate(ctx context.Context, path string) (GetEntryForLinkUpdateRow, error) {
+	row := q.db.QueryRowContext(ctx, getEntryForLinkUpdate, path)
+	var i GetEntryForLinkUpdateRow
+	err := row.Scan(&i.Title, &i.Body)
+	return i, err
+}
+
 const getLinkedEntries = `-- name: GetLinkedEntries :many
 SELECT DISTINCT
     entry_link.dst_title AS dst_title,
@@ -299,7 +319,7 @@ func (q *Queries) GetLinkedEntries(ctx context.Context, srcPath string) ([]GetLi
 }
 
 const insertEntryLink = `-- name: InsertEntryLink :execrows
-INSERT INTO entry_link (src_path, dst_title)
+INSERT IGNORE INTO entry_link (src_path, dst_title)
 VALUES (?, ?)
 `
 
@@ -308,13 +328,75 @@ type InsertEntryLinkParams struct {
 	DstTitle string
 }
 
-// TODO batch insert
+// IGNORE: dst_title の照合順序で同一とみなされるリンク (表記揺れ) は 1 件にまとめる
 func (q *Queries) InsertEntryLink(ctx context.Context, arg InsertEntryLinkParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, insertEntryLink, arg.SrcPath, arg.DstTitle)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const listAllEntryLinks = `-- name: ListAllEntryLinks :many
+SELECT src_path, dst_title
+FROM entry_link
+`
+
+func (q *Queries) ListAllEntryLinks(ctx context.Context) ([]EntryLink, error) {
+	rows, err := q.db.QueryContext(ctx, listAllEntryLinks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EntryLink
+	for rows.Next() {
+		var i EntryLink
+		if err := rows.Scan(&i.SrcPath, &i.DstTitle); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEntryBodies = `-- name: ListEntryBodies :many
+SELECT path, title, body
+FROM entry
+`
+
+type ListEntryBodiesRow struct {
+	Path  string
+	Title string
+	Body  string
+}
+
+func (q *Queries) ListEntryBodies(ctx context.Context) ([]ListEntryBodiesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listEntryBodies)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListEntryBodiesRow
+	for rows.Next() {
+		var i ListEntryBodiesRow
+		if err := rows.Scan(&i.Path, &i.Title, &i.Body); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateEntryBody = `-- name: UpdateEntryBody :execrows

@@ -133,6 +133,7 @@ func (h *AdminHandler) APIUpdateTitle(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, APIResponse{Error: "Failed to update title"})
 		return
 	}
+	h.updateEntryLinks(c.Request.Context(), path)
 	h.respondSaved(c, path, rows, "Title updated!", func(entry admindb.AdminGetEntryByPathRow) bool {
 		return entry.Title == req.Title
 	})
@@ -174,9 +175,18 @@ func (h *AdminHandler) APIUpdateBody(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, APIResponse{Error: "Failed to update body"})
 		return
 	}
+	h.updateEntryLinks(c.Request.Context(), path)
 	h.respondSaved(c, path, rows, "Body updated!", func(entry admindb.AdminGetEntryByPathRow) bool {
 		return entry.Body == req.Body
 	})
+}
+
+// updateEntryLinks は関連記事の元になる entry_link を保存済みの内容に合わせる。
+// 記事自体は保存できているので、失敗しても保存エラーにはしない (次回の保存か起動時に直る)。
+func (h *AdminHandler) updateEntryLinks(ctx context.Context, path string) {
+	if err := h.linkUpdater.Update(ctx, path); err != nil {
+		slog.Error("failed to update entry links", slog.String("path", path), slog.Any("error", err))
+	}
 }
 
 // APIUpdateVisibility updates the entry visibility and returns JSON
