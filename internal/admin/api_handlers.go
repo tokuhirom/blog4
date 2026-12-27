@@ -80,6 +80,8 @@ func (h *AdminHandler) APIUpdateTitle(c *gin.Context) {
 		return
 	}
 
+	h.updateEntryLinks(c.Request.Context(), path)
+
 	entry, err := h.queries.AdminGetEntryByPath(c.Request.Context(), path)
 	if err != nil {
 		slog.Error("failed to get entry after update", slog.String("path", path), slog.Any("error", err))
@@ -131,6 +133,8 @@ func (h *AdminHandler) APIUpdateBody(c *gin.Context) {
 		return
 	}
 
+	h.updateEntryLinks(c.Request.Context(), path)
+
 	entry, err := h.queries.AdminGetEntryByPath(c.Request.Context(), path)
 	if err != nil {
 		slog.Error("failed to get entry after update", slog.String("path", path), slog.Any("error", err))
@@ -143,6 +147,14 @@ func (h *AdminHandler) APIUpdateBody(c *gin.Context) {
 		UpdatedAt: entry.UpdatedAt.Time.Format(time.RFC3339Nano),
 		Message:   "Body updated!",
 	})
+}
+
+// updateEntryLinks は関連記事の元になる entry_link を保存済みの内容に合わせる。
+// 記事自体は保存できているので、失敗しても保存エラーにはしない (次回の保存か起動時に直る)。
+func (h *AdminHandler) updateEntryLinks(ctx context.Context, path string) {
+	if err := h.linkUpdater.Update(ctx, path); err != nil {
+		slog.Error("failed to update entry links", slog.String("path", path), slog.Any("error", err))
+	}
 }
 
 // APIUpdateVisibility updates the entry visibility and returns JSON
