@@ -109,7 +109,7 @@
 | CORS | `ALLOWED_ORIGINS` | (empty) | カンマ区切り |
 | 公開 URL | `SITE_BASE_URL` | `https://blog.64p.org` | |
 | WebSub 通知 | `HUB_URLS` | 公的 hub × 2 | カンマ区切り |
-| Amazon PA-API | `AMAZON_PAAPI5_ACCESS_KEY` / `_SECRET_KEY` | - | asin:... リンクで利用 |
+| Amazon Creators API | `AMAZON_CREATORS_CREDENTIAL_ID` / `_SECRET` / `_VERSION` | version=`3.3` | `[asin:...:detail]` の商品名と画像の取得に利用。未設定なら商品ページへのリンクだけを表示 |
 | S3 添付 | `S3_ACCESS_KEY_ID` / `_SECRET_ACCESS_KEY` / `_REGION` / `_ATTACHMENTS_BUCKET_NAME` / `_ENDPOINT` / `_ATTACHMENTS_BASE_URL` | region=`jp-north-1` / endpoint=`s3.isk01.sakurastorage.jp` / bucket=`blog3-attachments` (default) | |
 | S3 バックアップ | `S3_BACKUP_BUCKET_NAME` | `blog3-backup` | |
 | バックアップ | `BACKUP_ENCRYPTION_KEY` | - | 暗号化キー |
@@ -164,7 +164,7 @@ blog4 はこの MariaDB に依存しているため、**期日内に別 DB へ�
 ### 3. シークレット/認証情報の置き場が散らばっている
 
 - GitHub Actions secrets: `SAKURA_REGISTRY_PASSWORD`, `SACLOUD_API_TOKEN_ID`, `SAKURA_API_TOKEN_SECRET`
-- AppRun の環境変数 (DB password, ADMIN_PW, S3 access key, AMAZON_PAAPI5_*, BACKUP_ENCRYPTION_KEY 等) はコンパネ直接入力と推測
+- AppRun の環境変数 (DB password, ADMIN_PW, S3 access key, AMAZON_CREATORS_*, BACKUP_ENCRYPTION_KEY 等) はコンパネ直接入力と推測
 - ローテーション手順が文書化されていない
 
 IaC 化と合わせて sops + age 等で「正本はリポジトリ、復号鍵だけ別」に

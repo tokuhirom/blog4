@@ -368,6 +368,36 @@ func (mr *MockQuerierMockRecorder) InsertEntryLink(ctx, arg any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertEntryLink", reflect.TypeOf((*MockQuerier)(nil).InsertEntryLink), ctx, arg)
 }
 
+// ListCachedAsins mocks base method.
+func (m *MockQuerier) ListCachedAsins(ctx context.Context) ([]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListCachedAsins", ctx)
+	ret0, _ := ret[0].([]string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListCachedAsins indicates an expected call of ListCachedAsins.
+func (mr *MockQuerierMockRecorder) ListCachedAsins(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListCachedAsins", reflect.TypeOf((*MockQuerier)(nil).ListCachedAsins), ctx)
+}
+
+// ListPublicEntryBodiesWithAsin mocks base method.
+func (m *MockQuerier) ListPublicEntryBodiesWithAsin(ctx context.Context) ([]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListPublicEntryBodiesWithAsin", ctx)
+	ret0, _ := ret[0].([]string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListPublicEntryBodiesWithAsin indicates an expected call of ListPublicEntryBodiesWithAsin.
+func (mr *MockQuerierMockRecorder) ListPublicEntryBodiesWithAsin(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListPublicEntryBodiesWithAsin", reflect.TypeOf((*MockQuerier)(nil).ListPublicEntryBodiesWithAsin), ctx)
+}
+
 // UpdateEntryBody mocks base method.
 func (m *MockQuerier) UpdateEntryBody(ctx context.Context, arg UpdateEntryBodyParams) (int64, error) {
 	m.ctrl.T.Helper()

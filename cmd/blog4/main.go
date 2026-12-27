@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"log/slog"
@@ -13,7 +14,9 @@ import (
 	"github.com/caarlos0/env/v11"
 	"github.com/go-sql-driver/mysql"
 
+	"github.com/tokuhirom/blog4/db/admin/admindb"
 	"github.com/tokuhirom/blog4/internal"
+	"github.com/tokuhirom/blog4/internal/amazon"
 	"github.com/tokuhirom/blog4/internal/router"
 	"github.com/tokuhirom/blog4/internal/sobs"
 )
@@ -72,6 +75,8 @@ func DoMain() error {
 		internal.StartBackup(&cfg, sobsClient)
 	})()
 
+	startAmazonWorker(&cfg, sqlDB)
+
 	// Start the server
 	slog.Info("Starting server", slog.String("url", "http://localhost:8181/"))
 	err = http.ListenAndServe(":8181", r)
@@ -79,4 +84,19 @@ func DoMain() error {
 		return fmt.Errorf("failed to start server: %w", err)
 	}
 	return nil
+}
+
+// startAmazonWorker starts fetching Amazon product details in the background.
+// Without credentials the blog still works: product links have no title or image.
+func startAmazonWorker(cfg *internal.Config, sqlDB *sql.DB) {
+	if cfg.AmazonCreatorsCredentialID == "" && cfg.AmazonCreatorsCredentialSecret == "" {
+		slog.Warn("Amazon Creators API credentials are not set, product details are not fetched")
+		return
+	}
+	client, err := amazon.NewClient(cfg.AmazonCreatorsCredentialID, cfg.AmazonCreatorsCredentialSecret, cfg.AmazonCreatorsCredentialVersion)
+	if err != nil {
+		slog.Error("failed to set up the Amazon Creators API client", slog.Any("error", err))
+		return
+	}
+	go amazon.NewWorker(admindb.New(sqlDB), client).Run(context.Background())
 }
