@@ -26,9 +26,24 @@ WHERE path = ? AND updated_at = ?;
 DELETE FROM entry_link WHERE src_path = ?;
 
 -- name: InsertEntryLink :execrows
-/* TODO batch insert */
-INSERT INTO entry_link (src_path, dst_title)
+/* IGNORE: dst_title の照合順序で同一とみなされるリンク (表記揺れ) は 1 件にまとめる */
+INSERT IGNORE INTO entry_link (src_path, dst_title)
 VALUES (?, ?);
+
+-- name: GetEntryForLinkUpdate :one
+/* 同じエントリのリンク更新が並行したときに、古い本文で上書きしないように行ロックを取る */
+SELECT title, body
+FROM entry
+WHERE path = ?
+FOR UPDATE;
+
+-- name: ListAllEntryLinks :many
+SELECT src_path, dst_title
+FROM entry_link;
+
+-- name: ListEntryBodies :many
+SELECT path, title, body
+FROM entry;
 
 -- name: GetLinkedEntries :many
 SELECT DISTINCT
