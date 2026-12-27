@@ -54,7 +54,7 @@ e2e-test-ui:
 admin-install:
 	cd admin && npm ci
 
-# Build admin frontend (CodeMirror bundle)
+# Build admin frontend
 admin-build:
 	cd admin && npm run build
 
@@ -75,5 +75,5 @@ help:
 	@echo "  e2e-test               - Run e2e tests"
 	@echo "  e2e-test-ui            - Run e2e tests in UI mode"
 	@echo "  admin-install          - Install admin frontend dependencies"
-	@echo "  admin-build            - Build admin frontend (CodeMirror)"
+	@echo "  admin-build            - Build admin frontend"
 	@echo "  help                   - Show this help message"
