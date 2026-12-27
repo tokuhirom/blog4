@@ -165,6 +165,11 @@ Preact-based admin interface with server-side rendering and JSON APIs:
 go test -run TestFunctionName ./path/to/package
 ```
 
+### Test Handlers Against a Real Database
+- `testutil.NewApp` (`/internal/testutil`) runs the real router on a fresh database with the schema in `/db/init/01-schema.sql`
+- These tests are skipped unless `TEST_DATABASE_DSN` is set. `docker-compose up -d mariadb && make test-db` runs them locally
+- CI runs them, and the e2e tests, on every PR
+
 ## Environment Configuration
 
 Docker Compose handles all environment variables automatically. Key variables include:

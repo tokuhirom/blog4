@@ -44,6 +44,8 @@ jobs:
           args: --timeout=5m
 
       - name: Run Go tests
+        env:
+          TEST_DATABASE_DSN: root:example@tcp(127.0.0.1:3306)/
         run: go test ./...
 
   biome-check:
@@ -107,8 +109,6 @@ jobs:
 
   e2e-test:
     runs-on: ubuntu-latest
-    # Only run e2e tests on main branch pushes
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 
     steps:
       - name: Checkout code
