@@ -1,22 +1,17 @@
 // Service Worker for Blog4 Admin
 // Required for Web Share Target API
 
-const CACHE_NAME = 'blog4-admin-v2';
-// Only cache static assets, not dynamic API endpoints
-const urlsToCache = ['/admin/static/admin.css'];
+// Bump this when the caching strategy changes, so that old caches are dropped.
+const CACHE_NAME = 'blog4-admin-v3';
+const STATIC_PREFIX = '/admin/static/';
+// Bundles built by admin/build.js have a content hash in the file name, so a cached copy never
+// goes stale. Everything else (admin.css etc.) keeps the same URL when its content changes.
+const HASHED_BUNDLE = /\.[0-9a-f]{8}\.js$/;
 
-// Install event - cache critical resources
+// Install event - activate the new version immediately
 self.addEventListener('install', (event) => {
     console.log('[SW] Installing service worker');
-    event.waitUntil(
-        caches
-            .open(CACHE_NAME)
-            .then((cache) => {
-                console.log('[SW] Caching app shell');
-                return cache.addAll(urlsToCache);
-            })
-            .then(() => self.skipWaiting()),
-    );
+    event.waitUntil(self.skipWaiting());
 });
 
 // Activate event - clean up old caches
@@ -40,46 +35,40 @@ self.addEventListener('activate', (event) => {
     );
 });
 
-// Fetch event - network-first for dynamic content, cache-first for static assets
+async function fetchAndCache(request, options) {
+    const response = await fetch(request, options);
+    if (response.status === 200) {
+        const cache = await caches.open(CACHE_NAME);
+        await cache.put(request, response.clone());
+    }
+    return response;
+}
+
+async function cacheFirst(request) {
+    return (await caches.match(request)) || fetchAndCache(request);
+}
+
+async function networkFirst(request) {
+    try {
+        // 'no-cache' revalidates with the server instead of trusting the browser's HTTP cache.
+        return await fetchAndCache(request, { cache: 'no-cache' });
+    } catch (error) {
+        const cached = await caches.match(request);
+        if (cached) {
+            return cached;
+        }
+        throw error;
+    }
+}
+
+// Fetch event - only static assets are cached. Pages and API requests go straight to the network.
 self.addEventListener('fetch', (event) => {
     const url = new URL(event.request.url);
-
-    // Never cache admin API endpoints - always use network
-    if (
-        url.pathname.startsWith('/admin/entries') ||
-        url.pathname.startsWith('/admin/share-target') ||
-        url.pathname.startsWith('/admin/upload')
-    ) {
-        event.respondWith(fetch(event.request));
+    if (event.request.method !== 'GET' || !url.pathname.startsWith(STATIC_PREFIX)) {
         return;
     }
 
-    // For static assets, use cache-first strategy
     event.respondWith(
-        caches.match(event.request).then((response) => {
-            // Cache hit - return response
-            if (response) {
-                return response;
-            }
-
-            // Clone the request
-            const fetchRequest = event.request.clone();
-
-            return fetch(fetchRequest).then((response) => {
-                // Only cache static assets (CSS, images, etc.)
-                if (
-                    response &&
-                    response.status === 200 &&
-                    url.pathname.startsWith('/admin/static/')
-                ) {
-                    const responseToCache = response.clone();
-                    caches.open(CACHE_NAME).then((cache) => {
-                        cache.put(event.request, responseToCache);
-                    });
-                }
-
-                return response;
-            });
-        }),
+        HASHED_BUNDLE.test(url.pathname) ? cacheFirst(event.request) : networkFirst(event.request),
     );
 });
