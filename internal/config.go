@@ -48,9 +48,19 @@ type Config struct {
 	OGImageFontPath string `env:"OG_IMAGE_FONT_PATH" envDefault:"/usr/share/fonts/opentype/ipafont-gothic/ipagp.ttf"`
 }
 
+// GetFeedUrl は公開しているフィードの URL を返す
+func (c *Config) GetFeedUrl() string {
+	return strings.TrimSuffix(c.SiteBaseUrl, "/") + "/feed"
+}
+
+// GetHubUrls は更新を通知する WebSub hub の URL を返す。
+// ローカル開発では、明示的に設定しない限り公開 hub には通知しない。
 func (c *Config) GetHubUrls() []string {
 	if c.HubUrls != "" {
 		return strings.Split(c.HubUrls, ",")
+	}
+	if c.LocalDev {
+		return nil
 	}
 	return []string{
 		"https://pubsubhubbub.appspot.com/",

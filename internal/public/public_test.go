@@ -3,10 +3,13 @@ package public
 import (
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/tokuhirom/blog4/internal"
 )
 
 // TestGinEntryRouteMatching tests if gin's wildcard route /entry/*filepath works correctly
@@ -104,5 +107,27 @@ func TestGinEntryRouteMatching(t *testing.T) {
 
 			t.Logf("✓ Path %s correctly routed to %s", tt.path, tt.expectRoute)
 		})
+	}
+}
+
+func TestSetWebSubLinks(t *testing.T) {
+	header := http.Header{}
+	setWebSubLinks(header, &internal.Config{
+		HubUrls:     "https://hub1.example.com/,https://hub2.example.com/",
+		SiteBaseUrl: "https://blog.example.com/",
+	})
+	want := []string{
+		`<https://hub1.example.com/>; rel="hub"`,
+		`<https://hub2.example.com/>; rel="hub"`,
+		`<https://blog.example.com/feed>; rel="self"`,
+	}
+	if got := header.Values("Link"); !reflect.DeepEqual(got, want) {
+		t.Errorf("Link = %q, want %q", got, want)
+	}
+
+	header = http.Header{}
+	setWebSubLinks(header, &internal.Config{LocalDev: true})
+	if got := header.Values("Link"); len(got) != 0 {
+		t.Errorf("Link = %q, want none without hubs", got)
 	}
 }
