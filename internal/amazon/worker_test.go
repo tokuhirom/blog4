@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -104,4 +106,18 @@ func TestWorker_FetchMissing_RetriesAfterError(t *testing.T) {
 	fetcher.err = nil
 	require.NoError(t, w.FetchMissing(context.Background()))
 	assert.Len(t, store.inserted, 1)
+}
+
+func TestWorker_Run_BacksOffWhileRejected(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &fakeStore{bodies: []string{"[asin:B000000001:detail]"}}
+		fetcher := &fakeFetcher{err: errors.New("not eligible")}
+		ctx, cancel := context.WithTimeout(t.Context(), 24*time.Hour)
+		defer cancel()
+
+		NewWorker(store, fetcher).Run(ctx)
+
+		// At 0:00, 0:02, 0:06, 0:14 and 0:30, then hourly from 1:02 to 23:02.
+		assert.Len(t, fetcher.requests, 28)
+	})
 }

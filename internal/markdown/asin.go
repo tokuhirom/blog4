@@ -154,7 +154,8 @@ func (r *AsinRenderer) html(target string) string {
 				title = asin.Title.String
 			}
 		case errors.Is(err, sql.ErrNoRows):
-			slog.Warn("ASIN not found in database, rendering as plain link", slog.String("asin", target))
+			// Expected until the worker fetches it, so do not warn on every page view.
+			slog.Debug("ASIN not found in database, rendering as plain link", slog.String("asin", target))
 		default:
 			slog.Error("Failed to query ASIN", slog.String("asin", target), slog.Any("error", err))
 		}
