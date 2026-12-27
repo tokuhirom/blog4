@@ -6,7 +6,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"html"
 	"log/slog"
+	"strings"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -16,6 +18,7 @@ import (
 	"github.com/yuin/goldmark/util"
 
 	"github.com/tokuhirom/blog4/db/public/publicdb"
+	"github.com/tokuhirom/blog4/internal/amazon"
 )
 
 type AsinLink struct {
@@ -124,66 +127,48 @@ func (r *AsinRenderer) Render(writer util.BufWriter, source []byte, node ast.Nod
 
 	return ast.WalkContinue, nil
 }
-func (r *AsinRenderer) enter(w util.BufWriter, n *AsinNode, src []byte) (ast.WalkStatus, error) {
-	if r.Queries == nil {
-		var buf bytes.Buffer
-		buf.WriteString("[asin:")
-		buf.Write(n.Target)
-		buf.WriteString(":detail]")
-		if _, err := w.Write(buf.Bytes()); err != nil {
-			return 0, fmt.Errorf("failed to write ASIN fallback text: %w", err)
-		}
-		return ast.WalkSkipChildren, nil
-	}
-
-	asin, err := r.Queries.GetAsin(r.Context, string(n.Target))
-	if err != nil {
-		// If ASIN not found, render a placeholder or the raw ASIN link
-		if errors.Is(err, sql.ErrNoRows) {
-			slog.Warn("ASIN not found in database, rendering as plain text", slog.String("asin", string(n.Target)))
-		} else {
-			slog.Error("Failed to query ASIN", slog.String("asin", string(n.Target)), slog.Any("error", err))
-		}
-
-		// Build fallback text
-		var buf bytes.Buffer
-		buf.WriteString("[asin:")
-		buf.Write(n.Target)
-		buf.WriteString(":detail]")
-
-		// Write the complete string at once
-		if _, err := w.Write(buf.Bytes()); err != nil {
-			return 0, fmt.Errorf("failed to write ASIN fallback text: %w", err)
-		}
-
-		return ast.WalkSkipChildren, nil
-	}
-
-	// Build HTML string
-	var buf bytes.Buffer
-	buf.WriteString("<div style='display: flex;' class='asin'>")
-	buf.WriteString("<p>")
-	buf.WriteString("<a href=\"")
-	buf.WriteString(asin.Link)
-	buf.WriteString("\">")
-	buf.WriteString("<img src=\"")
-	buf.WriteString(asin.ImageMediumUrl.String)
-	buf.WriteString("\" style='max-width: 100px;max-height: 100px;border-radius: 4px;'>")
-	buf.WriteString("</a>")
-	buf.WriteString("</p>")
-	buf.WriteString("<p>")
-	buf.WriteString("<a href=\"")
-	buf.WriteString(asin.Link)
-	buf.WriteString("\">")
-	buf.WriteString(asin.Title.String)
-	buf.WriteString("</a>")
-	buf.WriteString("</p>")
-	buf.WriteString("</div>")
-
-	// Write the complete string at once
-	if _, err := w.Write(buf.Bytes()); err != nil {
+func (r *AsinRenderer) enter(w util.BufWriter, n *AsinNode, _ []byte) (ast.WalkStatus, error) {
+	if _, err := w.WriteString(r.html(string(n.Target))); err != nil {
 		return 0, fmt.Errorf("failed to write ASIN HTML: %w", err)
 	}
-
 	return ast.WalkSkipChildren, nil
+}
+
+func (r *AsinRenderer) html(target string) string {
+	if !amazon.IsValidASIN(target) {
+		return html.EscapeString("[asin:" + target + ":detail]")
+	}
+
+	// Without the product details, link to the product page so that the entry is still readable.
+	link := amazon.ProductURL(target)
+	title := "Amazon.co.jp で見る (" + target + ")"
+	var image string
+
+	if r.Queries != nil {
+		asin, err := r.Queries.GetAsin(r.Context, target)
+		switch {
+		case err == nil:
+			link = asin.Link
+			image = asin.ImageMediumUrl.String
+			if asin.Title.String != "" {
+				title = asin.Title.String
+			}
+		case errors.Is(err, sql.ErrNoRows):
+			// Expected until the worker fetches it, so do not warn on every page view.
+			slog.Debug("ASIN not found in database, rendering as plain link", slog.String("asin", target))
+		default:
+			slog.Error("Failed to query ASIN", slog.String("asin", target), slog.Any("error", err))
+		}
+	}
+
+	anchor := "<a href=\"" + html.EscapeString(link) + "\">"
+	var b strings.Builder
+	b.WriteString("<div style='display: flex;' class='asin'>")
+	if image != "" {
+		b.WriteString("<p>" + anchor + "<img src=\"" + html.EscapeString(image) +
+			"\" style='max-width: 100px;max-height: 100px;border-radius: 4px;'></a></p>")
+	}
+	b.WriteString("<p>" + anchor + html.EscapeString(title) + "</a></p>")
+	b.WriteString("</div>")
+	return b.String()
 }

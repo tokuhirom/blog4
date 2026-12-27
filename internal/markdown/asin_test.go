@@ -3,6 +3,7 @@ package markdown
 import (
 	"bytes"
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/yuin/goldmark/text"
@@ -99,5 +100,29 @@ func TestAsinNode_Kind(t *testing.T) {
 	node := &AsinNode{}
 	if node.Kind() != AsinKind {
 		t.Errorf("Kind() = %v, want %v", node.Kind(), AsinKind)
+	}
+}
+
+func TestAsinRenderer_WithoutProductDetails(t *testing.T) {
+	md := NewPreviewMarkdown(context.Background())
+
+	got, err := md.Render("[asin:B0BC73K2BW:detail]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `<a href="https://www.amazon.co.jp/dp/B0BC73K2BW?tag=tokuhirom-22">Amazon.co.jp で見る (B0BC73K2BW)</a>`
+	if !strings.Contains(string(got), want) {
+		t.Errorf("Render() = %s, want it to contain %s", got, want)
+	}
+	if strings.Contains(string(got), "<img") {
+		t.Errorf("Render() = %s, want no image", got)
+	}
+
+	got, err = md.Render("[asin:<b>:detail]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), "[asin:&lt;b&gt;:detail]") {
+		t.Errorf("Render() = %s, want the escaped source text", got)
 	}
 }

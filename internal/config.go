@@ -22,8 +22,10 @@ type Config struct {
 
 	HubUrls string `env:"HUB_URLS"`
 
-	AmazonPaapi5AccessKey string `env:"AMAZON_PAAPI5_ACCESS_KEY"`
-	AmazonPaapi5SecretKey string `env:"AMAZON_PAAPI5_SECRET_KEY"`
+	// Amazon Creators API. Version is shown with the credential in Associates Central.
+	AmazonCreatorsCredentialID      string `env:"AMAZON_CREATORS_CREDENTIAL_ID"`
+	AmazonCreatorsCredentialSecret  string `env:"AMAZON_CREATORS_CREDENTIAL_SECRET"`
+	AmazonCreatorsCredentialVersion string `env:"AMAZON_CREATORS_CREDENTIAL_VERSION" envDefault:"3.3"`
 
 	S3AccessKeyId           string `env:"S3_ACCESS_KEY_ID"`
 	S3SecretAccessKey       string `env:"S3_SECRET_ACCESS_KEY"`

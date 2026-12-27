@@ -144,9 +144,9 @@ Preact-based admin interface with server-side rendering and JSON APIs:
 - Two-hop link tracking in `twohop.go`
 
 ### Amazon Product Links
-- Pattern: `[asin:B00EXAMPLE]`
-- Handled by `/server/admin/amazon.go`
-- Uses PA-API5 for product data
+- Pattern: `[asin:B000000000:detail]`
+- Rendered by `/internal/markdown/asin.go` from the `amazon_cache` table; products not cached yet become a plain link to the product page
+- `/internal/amazon` polls public entries in the background and fills `amazon_cache` through the Creators API
 
 ### Entry Images
 - Generated automatically via worker (`entry_image_worker.go`)
@@ -171,7 +171,7 @@ Docker Compose handles all environment variables automatically. Key variables in
 - `DATABASE_USER`, `DATABASE_PASSWORD`, `DATABASE_HOST`
 - `S3_ATTACHMENTS_BUCKET_NAME`, `S3_ENDPOINT`
 - `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`
-- `AMAZON_PAAPI5_ACCESS_KEY`, `AMAZON_PAAPI5_SECRET_KEY`
+- `AMAZON_CREATORS_CREDENTIAL_ID`, `AMAZON_CREATORS_CREDENTIAL_SECRET`, `AMAZON_CREATORS_CREDENTIAL_VERSION`
 
 See `docker-compose.yml` for the complete list and default values.
 

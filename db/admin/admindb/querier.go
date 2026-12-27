@@ -36,7 +36,9 @@ type Querier interface {
 	// IGNORE: dst_title の照合順序で同一とみなされるリンク (表記揺れ) は 1 件にまとめる
 	InsertEntryLink(ctx context.Context, arg InsertEntryLinkParams) (int64, error)
 	ListAllEntryLinks(ctx context.Context) ([]EntryLink, error)
+	ListCachedAsins(ctx context.Context) ([]string, error)
 	ListEntryBodies(ctx context.Context) ([]ListEntryBodiesRow, error)
+	ListPublicEntryBodiesWithAsin(ctx context.Context) ([]string, error)
 	UpdateEntryBody(ctx context.Context, arg UpdateEntryBodyParams) (int64, error)
 	UpdateEntryTitle(ctx context.Context, arg UpdateEntryTitleParams) (int64, error)
 	UpdatePublishedAt(ctx context.Context, path string) error

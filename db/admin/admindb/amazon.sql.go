@@ -59,3 +59,61 @@ func (q *Queries) InsertAmazonProductDetail(ctx context.Context, arg InsertAmazo
 	}
 	return result.RowsAffected()
 }
+
+const listCachedAsins = `-- name: ListCachedAsins :many
+SELECT asin
+FROM amazon_cache
+`
+
+func (q *Queries) ListCachedAsins(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listCachedAsins)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var asin string
+		if err := rows.Scan(&asin); err != nil {
+			return nil, err
+		}
+		items = append(items, asin)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPublicEntryBodiesWithAsin = `-- name: ListPublicEntryBodiesWithAsin :many
+SELECT body
+FROM entry
+WHERE visibility = 'public'
+    AND body LIKE '%[asin:%'
+`
+
+func (q *Queries) ListPublicEntryBodiesWithAsin(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listPublicEntryBodiesWithAsin)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var body string
+		if err := rows.Scan(&body); err != nil {
+			return nil, err
+		}
+		items = append(items, body)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
