@@ -6,13 +6,6 @@ const STATIC_DIR = 'static';
 
 const bundles = [
     {
-        entryPoint: 'src/codemirror-editor.js',
-        prefix: 'codemirror-bundle',
-        format: 'esm',
-        jsx: false,
-        templatePath: 'templates/entry_edit.html',
-    },
-    {
         entryPoint: 'src/entry-edit/index.jsx',
         prefix: 'entry-edit-app',
         format: 'esm',
