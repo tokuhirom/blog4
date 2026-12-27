@@ -57,22 +57,14 @@ const editorSetup = [
  * Initialize CodeMirror editor
  * @param {HTMLElement} container - The container element for the editor
  * @param {string} initialValue - Initial content
- * @param {Function} onUpdate - Callback when content changes (debounced)
+ * @param {Function} onUpdate - Callback when content changes
  * @param {(text: string) => string | null} [transformFullPaste] - Called when pasted text is about
  *   to become the entire document. Returns the text to insert instead, or null to paste as is.
  * @returns {EditorView} The editor instance
  */
 function createEditor(container, initialValue, onUpdate, transformFullPaste) {
-    let debounceTimer = null;
-    const debounceDelay = 800; // Match the original textarea delay
-
     const updateListener = EditorView.updateListener.of((update) => {
-        if (update.docChanged) {
-            clearTimeout(debounceTimer);
-            debounceTimer = setTimeout(() => {
-                onUpdate(update.state.doc.toString());
-            }, debounceDelay);
-        }
+        if (update.docChanged) onUpdate(update.state.doc.toString());
     });
 
     const pasteHandler = EditorView.domEventHandlers({
