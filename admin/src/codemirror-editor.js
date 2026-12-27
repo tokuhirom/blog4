@@ -58,9 +58,11 @@ const editorSetup = [
  * @param {HTMLElement} container - The container element for the editor
  * @param {string} initialValue - Initial content
  * @param {Function} onUpdate - Callback when content changes (debounced)
+ * @param {(text: string) => string | null} [transformFullPaste] - Called when pasted text is about
+ *   to become the entire document. Returns the text to insert instead, or null to paste as is.
  * @returns {EditorView} The editor instance
  */
-function createEditor(container, initialValue, onUpdate) {
+function createEditor(container, initialValue, onUpdate, transformFullPaste) {
     let debounceTimer = null;
     const debounceDelay = 800; // Match the original textarea delay
 
@@ -71,6 +73,30 @@ function createEditor(container, initialValue, onUpdate) {
                 onUpdate(update.state.doc.toString());
             }, debounceDelay);
         }
+    });
+
+    const pasteHandler = EditorView.domEventHandlers({
+        paste(event, view) {
+            const clipboard = event.clipboardData;
+            // Files (images) are handled by the caller
+            if (!transformFullPaste || !clipboard || clipboard.files.length > 0) return false;
+
+            const { doc, selection } = view.state;
+            const { from, to } = selection.main;
+            const outside = doc.sliceString(0, from) + doc.sliceString(to);
+            if (selection.ranges.length > 1 || outside.trim() !== '') return false;
+
+            const text = transformFullPaste(clipboard.getData('text/plain'));
+            if (text === null) return false;
+
+            view.dispatch({
+                changes: { from: 0, to: doc.length, insert: text },
+                selection: { anchor: text.length },
+                scrollIntoView: true,
+                userEvent: 'input.paste',
+            });
+            return true;
+        },
     });
 
     const editor = new EditorView({
@@ -84,6 +110,7 @@ function createEditor(container, initialValue, onUpdate) {
                 }),
                 keymap.of([indentWithTab]),
                 updateListener,
+                pasteHandler,
                 EditorView.lineWrapping,
                 EditorView.theme({
                     '&': {

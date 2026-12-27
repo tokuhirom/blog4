@@ -11,8 +11,10 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/tokuhirom/blog4/internal"
+	"github.com/tokuhirom/blog4/internal/entrylink"
 	"github.com/tokuhirom/blog4/internal/ogimage"
 	"github.com/tokuhirom/blog4/internal/sobs"
+	"github.com/tokuhirom/blog4/internal/websub"
 
 	"github.com/tokuhirom/blog4/db/admin/admindb"
 )
@@ -22,9 +24,16 @@ func NoCacheMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		path := c.Request.URL.Path
 
-		// Don't add no-cache headers for static files (they should be cached)
-		if strings.HasPrefix(path, "/admin/static/") ||
-			path == "/admin/manifest.webmanifest" ||
+		// Static files may be cached, but must be revalidated: admin.css keeps the
+		// same URL across deploys, so browsers would otherwise keep using an old copy.
+		if strings.HasPrefix(path, "/admin/static/") {
+			c.Header("Cache-Control", "no-cache")
+			c.Next()
+			return
+		}
+
+		// Don't add no-cache headers for PWA files (they should be cached)
+		if path == "/admin/manifest.webmanifest" ||
 			path == "/admin/sw.js" ||
 			strings.HasPrefix(path, "/admin/icons/") {
 			c.Next()
@@ -91,7 +100,7 @@ func GinSessionMiddleware(queries *admindb.Queries) gin.HandlerFunc {
 }
 
 // SetupAdminRoutes configures admin routes on the given router group
-func SetupAdminRoutes(adminGroup *gin.RouterGroup, queries *admindb.Queries, sobsClient *sobs.SobsClient, cfg internal.Config) {
+func SetupAdminRoutes(adminGroup *gin.RouterGroup, queries *admindb.Queries, linkUpdater *entrylink.Updater, sobsClient *sobs.SobsClient, cfg internal.Config) {
 	// Initialize OG image service
 	var ogImageService *ogimage.Service
 	if cfg.OGImageEnabled {
@@ -107,7 +116,9 @@ func SetupAdminRoutes(adminGroup *gin.RouterGroup, queries *admindb.Queries, sob
 	}
 
 	// Create handler
-	handler := NewAdminHandler(queries, sobsClient, cfg.AdminUser, cfg.AdminPassword, !cfg.LocalDev, cfg.S3AttachmentsBaseUrl, ogImageService)
+	handler := NewAdminHandler(queries, linkUpdater, sobsClient, cfg.AdminUser, cfg.AdminPassword, !cfg.LocalDev, cfg.S3AttachmentsBaseUrl, ogImageService)
+
+	handler.feedNotifier = websub.NewNotifier(cfg.GetHubUrls(), cfg.GetFeedUrl())
 
 	// Login page (no session middleware needed)
 	adminGroup.GET("/login", handler.RenderLoginPage)

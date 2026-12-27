@@ -4,13 +4,11 @@
 
 ## 設計方針
 
-- Provider: `sacloud/sakura` v3 に統一 (TiDB / AppRun 共用 / Container Registry / WebAccel / Object Storage が全部1プロバイダで揃う)
+- Provider: `sacloud/sakura` v3 に統一 (TiDB / WebAccel / Object Storage が1プロバイダで揃う)
 - 認証: 環境変数。実値は **1Password (`blog4` vault) が正本**で、リポジトリには `op://` 参照 (`.env`) だけを置く。`op run` で実行時に注入し、平文をディスクに置かない
 - パスワード等の機微情報: `password_wo` (write-only argument, Terraform 1.11+) と `TF_VAR_*` 環境変数で渡す。state に平文では入らない
 - tfstate: さくらのオブジェクトストレージ (S3 互換) backend。`backend.tf` 参照。state ロックは S3 ネイティブの `use_lockfile`
-- 移行方針の全体像: [../architecture/migration-plan.md](../architecture/migration-plan.md)
-- DB 移行の実作業手順: [../architecture/migration-runbook.md](../architecture/migration-runbook.md)
-  (件数確認・ダンプ・リストアは `scripts/db-count.sh` / `db-dump.sh` / `db-restore.sh`)
+- DB の件数確認・ダンプ・リストア: `scripts/db-count.sh` / `db-dump.sh` / `db-restore.sh` (使い方は各スクリプトの先頭コメント)
 
 ## このディレクトリで定義しているリソース
 
@@ -22,9 +20,10 @@
 | `provider.tf` | `sakura` provider 設定 |
 | `variables.tf` | 入力変数 |
 | `tidb.tf` | `sakura_ondemand_db` — TiDB CR インスタンス |
+| `webaccel.tf` | `sakura_webaccel` — 添付ファイル配信 (`blog-attachments.64p.org`) |
 | `outputs.tf` | hostname など |
 
-WebAccel / AppRun 共用 / Container Registry / Object Storage は後続 PR で追加 (既存リソースを import)。
+ブログ本体 (`blog.64p.org`) は VPS で動いており、ここでは管理していない。
 
 ## 使い方
 

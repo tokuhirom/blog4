@@ -14,7 +14,7 @@ func SetupPublicRoutes(r *gin.Engine, queries *publicdb.Queries, cfg *internal.C
 		RenderTopPage(c, queries)
 	})
 	r.GET("/feed", func(c *gin.Context) {
-		RenderFeed(c, queries)
+		RenderFeed(c, queries, cfg)
 	})
 	// index.rss was the feed path in the old system; redirect readers to the new one.
 	r.GET("/index.rss", func(c *gin.Context) {
