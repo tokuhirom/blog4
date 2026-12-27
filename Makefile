@@ -1,4 +1,4 @@
-.PHONY: sqlc-admin sqlc-public sqlc gen docker-build biome-check biome-fix db db-root e2e-install e2e-install-browsers e2e-test e2e-test-ui admin-install admin-build help
+.PHONY: sqlc-admin sqlc-public sqlc gen docker-build biome-check biome-fix db db-root test-db e2e-install e2e-install-browsers e2e-test e2e-test-ui admin-install admin-build help
 
 # SQLC generation for admin database
 sqlc-admin:
@@ -33,6 +33,11 @@ db:
 # Access MariaDB console as root
 db-root:
 	docker-compose exec mariadb mysql -uroot -prootpassword
+
+# Run Go tests, including the ones that need a database (requires the docker-compose mariadb).
+# Each test creates and drops its own database, so the development data is not touched.
+test-db:
+	TEST_DATABASE_DSN='root:rootpassword@tcp(127.0.0.1:3306)/' go test ./...
 
 # Install e2e test dependencies
 e2e-install:
@@ -70,6 +75,7 @@ help:
 	@echo "  biome-fix              - Run biome lint and format fix via Docker"
 	@echo "  db                     - Access MariaDB console as blog4user"
 	@echo "  db-root                - Access MariaDB console as root"
+	@echo "  test-db                - Run Go tests, including the ones that need MariaDB"
 	@echo "  e2e-install            - Install e2e test dependencies"
 	@echo "  e2e-install-browsers   - Install Playwright browsers"
 	@echo "  e2e-test               - Run e2e tests"
