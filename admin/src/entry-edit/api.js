@@ -1,28 +1,20 @@
-export async function updateTitle(path, title, updatedAt) {
-    const res = await fetch(`/admin/api/entries/title?path=${encodeURIComponent(path)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title, updated_at: updatedAt }),
-    });
-    return res.json();
-}
+const SAVE_TIMEOUT = 30000;
 
-export async function updateBody(path, body, updatedAt) {
-    const res = await fetch(`/admin/api/entries/body?path=${encodeURIComponent(path)}`, {
+/**
+ * Update one field of an entry
+ * @param {'title' | 'body' | 'visibility'} field
+ * @param {string} updatedAt - updated_at returned by the previous update
+ */
+export async function putEntry(path, field, value, updatedAt) {
+    const res = await fetch(`/admin/api/entries/${field}?path=${encodeURIComponent(path)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ body, updated_at: updatedAt }),
+        body: JSON.stringify({ [field]: value, updated_at: updatedAt }),
+        signal: AbortSignal.timeout(SAVE_TIMEOUT),
     });
-    return res.json();
-}
-
-export async function updateVisibility(path, visibility) {
-    const res = await fetch(`/admin/api/entries/visibility?path=${encodeURIComponent(path)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ visibility }),
-    });
-    return res.json();
+    // Errors from a proxy in front of the server are not JSON
+    const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+    return { status: res.status, data };
 }
 
 export async function deleteEntry(path) {

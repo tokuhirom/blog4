@@ -427,11 +427,12 @@ func (mr *MockQuerierMockRecorder) UpdateSessionLastAccessed(ctx, sessionID any)
 }
 
 // UpdateVisibility mocks base method.
-func (m *MockQuerier) UpdateVisibility(ctx context.Context, arg UpdateVisibilityParams) error {
+func (m *MockQuerier) UpdateVisibility(ctx context.Context, arg UpdateVisibilityParams) (int64, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "UpdateVisibility", ctx, arg)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // UpdateVisibility indicates an expected call of UpdateVisibility.

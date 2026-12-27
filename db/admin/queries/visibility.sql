@@ -3,10 +3,10 @@ SELECT visibility, published_at
 FROM entry
 WHERE path = ? FOR UPDATE;
 
--- name: UpdateVisibility :exec
+-- name: UpdateVisibility :execrows
 UPDATE entry
 SET visibility = ?
-WHERE path = ?;
+WHERE path = ? AND updated_at = ?;
 
 -- name: UpdatePublishedAt :exec
 UPDATE entry
