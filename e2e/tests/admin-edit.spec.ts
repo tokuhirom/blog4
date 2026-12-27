@@ -19,8 +19,12 @@ test('admin edit: create, auto-save, publish and delete an entry', async ({ page
     page.on('dialog', (dialog) => dialog.accept());
     await login(page);
 
-    await page.getByRole('button', { name: 'New Entry' }).click();
-    await page.waitForURL(/\/admin\/entries\/edit\?path=/);
+    // path が秒単位なので、他のテストと同じ秒に作成すると失敗する。その場合は作り直す
+    await expect(async () => {
+        await page.goto('/admin/entries/search');
+        await page.getByRole('button', { name: 'New Entry' }).click({ timeout: 1000 });
+        await page.waitForURL(/\/admin\/entries\/edit\?path=/, { timeout: 3000 });
+    }).toPass();
     const path = new URL(page.url()).searchParams.get('path') as string;
     const title = `E2E の記事 ${path}`;
 
