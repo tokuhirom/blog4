@@ -22,9 +22,16 @@ func NoCacheMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		path := c.Request.URL.Path
 
-		// Don't add no-cache headers for static files (they should be cached)
-		if strings.HasPrefix(path, "/admin/static/") ||
-			path == "/admin/manifest.webmanifest" ||
+		// Static files may be cached, but must be revalidated: admin.css keeps the
+		// same URL across deploys, so browsers would otherwise keep using an old copy.
+		if strings.HasPrefix(path, "/admin/static/") {
+			c.Header("Cache-Control", "no-cache")
+			c.Next()
+			return
+		}
+
+		// Don't add no-cache headers for PWA files (they should be cached)
+		if path == "/admin/manifest.webmanifest" ||
 			path == "/admin/sw.js" ||
 			strings.HasPrefix(path, "/admin/icons/") {
 			c.Next()
