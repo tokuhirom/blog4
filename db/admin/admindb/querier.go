@@ -41,7 +41,7 @@ type Querier interface {
 	UpdateEntryTitle(ctx context.Context, arg UpdateEntryTitleParams) (int64, error)
 	UpdatePublishedAt(ctx context.Context, path string) error
 	UpdateSessionLastAccessed(ctx context.Context, sessionID string) error
-	UpdateVisibility(ctx context.Context, arg UpdateVisibilityParams) error
+	UpdateVisibility(ctx context.Context, arg UpdateVisibilityParams) (int64, error)
 }
 
 var _ Querier = (*Queries)(nil)

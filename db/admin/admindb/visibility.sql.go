@@ -39,18 +39,22 @@ func (q *Queries) UpdatePublishedAt(ctx context.Context, path string) error {
 	return err
 }
 
-const updateVisibility = `-- name: UpdateVisibility :exec
+const updateVisibility = `-- name: UpdateVisibility :execrows
 UPDATE entry
 SET visibility = ?
-WHERE path = ?
+WHERE path = ? AND updated_at = ?
 `
 
 type UpdateVisibilityParams struct {
 	Visibility EntryVisibility
 	Path       string
+	UpdatedAt  sql.NullTime
 }
 
-func (q *Queries) UpdateVisibility(ctx context.Context, arg UpdateVisibilityParams) error {
-	_, err := q.db.ExecContext(ctx, updateVisibility, arg.Visibility, arg.Path)
-	return err
+func (q *Queries) UpdateVisibility(ctx context.Context, arg UpdateVisibilityParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateVisibility, arg.Visibility, arg.Path, arg.UpdatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

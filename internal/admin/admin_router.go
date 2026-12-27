@@ -46,6 +46,17 @@ func NoCacheMiddleware() gin.HandlerFunc {
 	}
 }
 
+// abortUnauthenticated sends pages to the login form. API calls get a 401 instead: fetch would
+// follow the redirect, and the caller could not tell an expired session from any other failure.
+func abortUnauthenticated(c *gin.Context) {
+	if strings.HasPrefix(c.Request.URL.Path, "/admin/api/") {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, APIResponse{Error: "ログインの有効期限が切れています。"})
+		return
+	}
+	c.Redirect(http.StatusFound, "/admin/login")
+	c.Abort()
+}
+
 // GinSessionMiddleware validates session and redirects to login if needed
 func GinSessionMiddleware(queries *admindb.Queries) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -63,10 +74,9 @@ func GinSessionMiddleware(queries *admindb.Queries) gin.HandlerFunc {
 		// Get session ID from cookie
 		sessionID := getSessionID(c.Request)
 		if sessionID == "" {
-			slog.Info("No session found, redirecting to login",
+			slog.Info("No session found",
 				slog.String("path", c.Request.URL.Path))
-			c.Redirect(http.StatusFound, "/admin/login")
-			c.Abort()
+			abortUnauthenticated(c)
 			return
 		}
 
@@ -74,9 +84,8 @@ func GinSessionMiddleware(queries *admindb.Queries) gin.HandlerFunc {
 		session, err := queries.GetSession(c.Request.Context(), sessionID)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				slog.Info("Invalid session, redirecting to login", slog.String("sessionID", sessionID))
-				c.Redirect(http.StatusFound, "/admin/login")
-				c.Abort()
+				slog.Info("Invalid session", slog.String("sessionID", sessionID))
+				abortUnauthenticated(c)
 				return
 			}
 			slog.Error("Failed to get session", slog.String("error", err.Error()))

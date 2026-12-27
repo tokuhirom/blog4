@@ -4,12 +4,14 @@ import (
 	"context"
 	"crypto/subtle"
 	"database/sql"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/go-sql-driver/mysql"
 
 	"github.com/tokuhirom/blog4/internal"
 	"github.com/tokuhirom/blog4/internal/markdown"
@@ -32,6 +34,7 @@ type APIUpdateBodyRequest struct {
 // APIUpdateVisibilityRequest is the JSON request body for updating entry visibility
 type APIUpdateVisibilityRequest struct {
 	Visibility string `json:"visibility"`
+	UpdatedAt  string `json:"updated_at"`
 }
 
 // APIResponse is the standard JSON response
@@ -41,6 +44,57 @@ type APIResponse struct {
 	Message   string `json:"message,omitempty"`
 	Error     string `json:"error,omitempty"`
 	Redirect  string `json:"redirect,omitempty"`
+}
+
+// MySQL error numbers for values that can never be stored, however often the save is retried.
+const (
+	mysqlErrDuplicateEntry = 1062
+	mysqlErrDataTooLong    = 1406
+)
+
+// rejectedValueMessage explains why the database refused the value itself. It returns "" for
+// any other error, which may go away when the client retries.
+func rejectedValueMessage(err error) string {
+	var mysqlErr *mysql.MySQLError
+	if !errors.As(err, &mysqlErr) {
+		return ""
+	}
+	switch mysqlErr.Number {
+	case mysqlErrDuplicateEntry:
+		return "同じタイトルの記事がすでにあります。"
+	case mysqlErrDataTooLong:
+		return "長すぎるため保存できません。"
+	default:
+		return ""
+	}
+}
+
+// respondSaved reports the result of an update guarded by updated_at. The client must send the
+// returned updated_at with its next save.
+//
+// When no row matched, the entry may still hold the requested value: the client retries a save
+// whose response was lost. That is a success, not a conflict.
+func (h *AdminHandler) respondSaved(c *gin.Context, path string, rows int64, message string, isSaved func(admindb.AdminGetEntryByPathRow) bool) {
+	entry, err := h.queries.AdminGetEntryByPath(c.Request.Context(), path)
+	if errors.Is(err, sql.ErrNoRows) {
+		c.JSON(http.StatusNotFound, APIResponse{Error: "Entry not found"})
+		return
+	}
+	if err != nil {
+		slog.Error("failed to get entry after update", slog.String("path", path), slog.Any("error", err))
+		c.JSON(http.StatusInternalServerError, APIResponse{Error: "Failed to get entry after update"})
+		return
+	}
+	if rows == 0 && !isSaved(entry) {
+		c.JSON(http.StatusConflict, APIResponse{Error: "他のタブで更新されています。"})
+		return
+	}
+
+	c.JSON(http.StatusOK, APIResponse{
+		OK:        true,
+		UpdatedAt: entry.UpdatedAt.Time.Format(time.RFC3339Nano),
+		Message:   message,
+	})
 }
 
 // APIUpdateTitle updates the entry title and returns JSON
@@ -71,28 +125,17 @@ func (h *AdminHandler) APIUpdateTitle(c *gin.Context) {
 		UpdatedAt: sql.NullTime{Time: updatedAt, Valid: true},
 	})
 	if err != nil {
+		if message := rejectedValueMessage(err); message != "" {
+			c.JSON(http.StatusUnprocessableEntity, APIResponse{Error: message})
+			return
+		}
 		slog.Error("failed to update title", slog.String("path", path), slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, APIResponse{Error: "Failed to update title"})
 		return
 	}
-	if rows == 0 {
-		c.JSON(http.StatusConflict, APIResponse{Error: "他のタブで更新されています。ページをリロードしてください。"})
-		return
-	}
-
 	h.updateEntryLinks(c.Request.Context(), path)
-
-	entry, err := h.queries.AdminGetEntryByPath(c.Request.Context(), path)
-	if err != nil {
-		slog.Error("failed to get entry after update", slog.String("path", path), slog.Any("error", err))
-		c.JSON(http.StatusOK, APIResponse{OK: true, Message: "Title updated!"})
-		return
-	}
-
-	c.JSON(http.StatusOK, APIResponse{
-		OK:        true,
-		UpdatedAt: entry.UpdatedAt.Time.Format(time.RFC3339Nano),
-		Message:   "Title updated!",
+	h.respondSaved(c, path, rows, "Title updated!", func(entry admindb.AdminGetEntryByPathRow) bool {
+		return entry.Title == req.Title
 	})
 }
 
@@ -124,28 +167,17 @@ func (h *AdminHandler) APIUpdateBody(c *gin.Context) {
 		UpdatedAt: sql.NullTime{Time: updatedAt, Valid: true},
 	})
 	if err != nil {
+		if message := rejectedValueMessage(err); message != "" {
+			c.JSON(http.StatusUnprocessableEntity, APIResponse{Error: message})
+			return
+		}
 		slog.Error("failed to update body", slog.String("path", path), slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, APIResponse{Error: "Failed to update body"})
 		return
 	}
-	if rows == 0 {
-		c.JSON(http.StatusConflict, APIResponse{Error: "他のタブで更新されています。ページをリロードしてください。"})
-		return
-	}
-
 	h.updateEntryLinks(c.Request.Context(), path)
-
-	entry, err := h.queries.AdminGetEntryByPath(c.Request.Context(), path)
-	if err != nil {
-		slog.Error("failed to get entry after update", slog.String("path", path), slog.Any("error", err))
-		c.JSON(http.StatusOK, APIResponse{OK: true, Message: "Body updated!"})
-		return
-	}
-
-	c.JSON(http.StatusOK, APIResponse{
-		OK:        true,
-		UpdatedAt: entry.UpdatedAt.Time.Format(time.RFC3339Nano),
-		Message:   "Body updated!",
+	h.respondSaved(c, path, rows, "Body updated!", func(entry admindb.AdminGetEntryByPathRow) bool {
+		return entry.Body == req.Body
 	})
 }
 
@@ -172,6 +204,13 @@ func (h *AdminHandler) APIUpdateVisibility(c *gin.Context) {
 		return
 	}
 
+	updatedAt, err := time.Parse(time.RFC3339Nano, req.UpdatedAt)
+	if err != nil {
+		slog.Error("failed to parse updated_at", slog.String("updated_at", req.UpdatedAt), slog.Any("error", err))
+		c.JSON(http.StatusBadRequest, APIResponse{Error: "Invalid updated_at"})
+		return
+	}
+
 	entry, err := h.queries.GetEntryVisibility(c.Request.Context(), path)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -183,9 +222,10 @@ func (h *AdminHandler) APIUpdateVisibility(c *gin.Context) {
 		return
 	}
 
-	err = h.queries.UpdateVisibility(c.Request.Context(), admindb.UpdateVisibilityParams{
+	rows, err := h.queries.UpdateVisibility(c.Request.Context(), admindb.UpdateVisibilityParams{
 		Visibility: admindb.EntryVisibility(req.Visibility),
 		Path:       path,
+		UpdatedAt:  sql.NullTime{Time: updatedAt, Valid: true},
 	})
 	if err != nil {
 		slog.Error("failed to update visibility", slog.String("path", path), slog.Any("error", err))
@@ -193,7 +233,7 @@ func (h *AdminHandler) APIUpdateVisibility(c *gin.Context) {
 		return
 	}
 
-	if entry.Visibility == "private" && req.Visibility == "public" {
+	if rows > 0 && entry.Visibility == "private" && req.Visibility == "public" {
 		if !entry.PublishedAt.Valid {
 			if err := h.queries.UpdatePublishedAt(c.Request.Context(), path); err != nil {
 				slog.Error("failed to update published_at", slog.String("path", path), slog.Any("error", err))
@@ -220,9 +260,8 @@ func (h *AdminHandler) APIUpdateVisibility(c *gin.Context) {
 		}()
 	}
 
-	c.JSON(http.StatusOK, APIResponse{
-		OK:      true,
-		Message: "Visibility updated to " + req.Visibility,
+	h.respondSaved(c, path, rows, "Visibility updated to "+req.Visibility, func(entry admindb.AdminGetEntryByPathRow) bool {
+		return string(entry.Visibility) == req.Visibility
 	})
 }
 
