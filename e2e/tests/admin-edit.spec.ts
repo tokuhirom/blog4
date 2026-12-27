@@ -1,12 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 
-async function login(page: Page) {
-    await page.goto('/admin/login');
-    await page.fill('input[name="username"]', 'admin');
-    await page.fill('input[name="password"]', 'password');
-    await page.click('button[type="submit"]');
-    await page.waitForURL('/admin/entries/search');
-}
+import { openNewEntry } from './helpers';
 
 // DB に保存されている内容を返す。自動保存の完了は画面に出ないので、これで待つ。
 async function savedEntry(page: Page, path: string) {
@@ -17,14 +11,7 @@ async function savedEntry(page: Page, path: string) {
 
 test('admin edit: create, auto-save, publish and delete an entry', async ({ page }) => {
     page.on('dialog', (dialog) => dialog.accept());
-    await login(page);
-
-    // path が秒単位なので、他のテストと同じ秒に作成すると失敗する。その場合は作り直す
-    await expect(async () => {
-        await page.goto('/admin/entries/search');
-        await page.getByRole('button', { name: 'New Entry' }).click({ timeout: 1000 });
-        await page.waitForURL(/\/admin\/entries\/edit\?path=/, { timeout: 3000 });
-    }).toPass();
+    await openNewEntry(page);
     const path = new URL(page.url()).searchParams.get('path') as string;
     const title = `E2E の記事 ${path}`;
 

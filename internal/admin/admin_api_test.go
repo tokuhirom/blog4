@@ -144,8 +144,12 @@ func TestAdminRequiresLogin(t *testing.T) {
 			"title": "x", "body": "x", "visibility": "public",
 			"updated_at": before.UpdatedAt.Format(time.RFC3339Nano),
 		})
-		assert.Equal(t, http.StatusFound, res.Code)
-		assert.Equal(t, "/admin/login", res.Header().Get("Location"))
+		if strings.HasPrefix(target, "/admin/api/") {
+			assert.Equal(t, http.StatusUnauthorized, res.Code)
+		} else {
+			assert.Equal(t, http.StatusFound, res.Code)
+			assert.Equal(t, "/admin/login", res.Header().Get("Location"))
+		}
 		assert.NotContains(t, res.Body.String(), "secret body")
 	}
 	requests := []struct{ method, target string }{
@@ -267,11 +271,12 @@ func TestSaveIsRejectedWithoutChangingTheEntry(t *testing.T) {
 	}{
 		{"title edited elsewhere", "title", admin.APIUpdateTitleRequest{Title: "new", UpdatedAt: stale}, http.StatusConflict},
 		{"body edited elsewhere", "body", admin.APIUpdateBodyRequest{Body: "new", UpdatedAt: stale}, http.StatusConflict},
+		{"published after an edit elsewhere", "visibility", admin.APIUpdateVisibilityRequest{Visibility: "public", UpdatedAt: stale}, http.StatusConflict},
 		{"empty title", "title", admin.APIUpdateTitleRequest{UpdatedAt: current}, http.StatusBadRequest},
 		{"empty body", "body", admin.APIUpdateBodyRequest{UpdatedAt: current}, http.StatusBadRequest},
 		{"title without updated_at", "title", admin.APIUpdateTitleRequest{Title: "new"}, http.StatusBadRequest},
 		{"body without updated_at", "body", admin.APIUpdateBodyRequest{Body: "new"}, http.StatusBadRequest},
-		{"title of another entry", "title", admin.APIUpdateTitleRequest{Title: "Taken title", UpdatedAt: current}, http.StatusInternalServerError},
+		{"title of another entry", "title", admin.APIUpdateTitleRequest{Title: "Taken title", UpdatedAt: current}, http.StatusUnprocessableEntity},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -287,16 +292,20 @@ func TestSaveIsRejectedWithoutChangingTheEntry(t *testing.T) {
 
 func TestUpdateVisibility(t *testing.T) {
 	c := newLoggedInClient(t, nil)
-	set := func(path, visibility string) *httptest.ResponseRecorder {
+	setAt := func(path, visibility string, updatedAt time.Time) *httptest.ResponseRecorder {
 		return c.sendJSON(http.MethodPut, entryURL("visibility", path),
-			admin.APIUpdateVisibilityRequest{Visibility: visibility})
+			admin.APIUpdateVisibilityRequest{Visibility: visibility, UpdatedAt: updatedAt.Format(time.RFC3339Nano)})
+	}
+	set := func(path, visibility string) *httptest.ResponseRecorder {
+		return setAt(path, visibility, c.stored(path).UpdatedAt)
 	}
 
 	t.Run("first publication sets published_at", func(t *testing.T) {
 		testutil.InsertEntry(t, c.db, testutil.Entry{Path: "draft", Title: "Draft", Body: "draft body"})
 		require.Equal(t, http.StatusNotFound, c.get("/entry/draft").Code)
 
-		require.Equal(t, http.StatusOK, set("draft", "public").Code)
+		res := set("draft", "public")
+		require.Equal(t, http.StatusOK, res.Code)
 
 		got := c.stored("draft")
 		assert.Equal(t, "public", got.Visibility)
@@ -304,6 +313,12 @@ func TestUpdateVisibility(t *testing.T) {
 		page := c.get("/entry/draft")
 		assert.Equal(t, http.StatusOK, page.Code)
 		assert.Contains(t, page.Body.String(), "draft body")
+
+		// The entry can be edited further without reloading the edit page.
+		res = c.sendJSON(http.MethodPut, entryURL("body", "draft"),
+			admin.APIUpdateBodyRequest{Body: "fixed typo", UpdatedAt: decode(t, res).UpdatedAt})
+		assert.Equal(t, http.StatusOK, res.Code)
+		assert.Equal(t, "fixed typo", c.stored("draft").Body)
 	})
 
 	t.Run("publishing again keeps published_at", func(t *testing.T) {
@@ -322,7 +337,7 @@ func TestUpdateVisibility(t *testing.T) {
 
 	t.Run("invalid requests", func(t *testing.T) {
 		testutil.InsertEntry(t, c.db, testutil.Entry{Path: "kept", Title: "Kept", Body: "x"})
-		assert.Equal(t, http.StatusNotFound, set("missing", "public").Code)
+		assert.Equal(t, http.StatusNotFound, setAt("missing", "public", time.Now()).Code)
 		assert.Equal(t, http.StatusBadRequest, set("kept", "").Code)
 		assert.GreaterOrEqual(t, set("kept", "unlisted").Code, 400)
 		assert.Equal(t, "private", c.stored("kept").Visibility)
