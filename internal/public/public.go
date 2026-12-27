@@ -268,7 +268,7 @@ func getRelatedEntries(context context.Context, queries *publicdb.Queries, path 
 	return uniqueEntries, nil
 }
 
-func RenderFeed(c *gin.Context, queries *publicdb.Queries) {
+func RenderFeed(c *gin.Context, queries *publicdb.Queries, cfg *internal.Config) {
 	entries, err := queries.SearchEntries(c.Request.Context(), publicdb.SearchEntriesParams{
 		Limit:  10,
 		Offset: 0,
@@ -312,8 +312,21 @@ func RenderFeed(c *gin.Context, queries *publicdb.Queries) {
 		return
 	}
 
+	setWebSubLinks(c.Writer.Header(), cfg)
 	c.Header("Content-Type", "application/rss+xml; charset=utf-8")
 	c.String(http.StatusOK, rss)
+}
+
+// setWebSubLinks は購読者が hub を見つけられるように、WebSub の Link ヘッダを付ける。
+func setWebSubLinks(header http.Header, cfg *internal.Config) {
+	hubURLs := cfg.GetHubUrls()
+	if len(hubURLs) == 0 {
+		return
+	}
+	for _, hubURL := range hubURLs {
+		header.Add("Link", fmt.Sprintf(`<%s>; rel="hub"`, hubURL))
+	}
+	header.Add("Link", fmt.Sprintf(`<%s>; rel="self"`, cfg.GetFeedUrl()))
 }
 
 func RenderSearchPage(c *gin.Context) {

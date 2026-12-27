@@ -200,6 +200,12 @@ func (h *AdminHandler) APIUpdateVisibility(c *gin.Context) {
 				}
 			}()
 		}
+
+		go func() {
+			if err := h.feedNotifier.Notify(context.Background()); err != nil {
+				slog.Error("failed to notify WebSub hubs", slog.String("path", path), slog.Any("error", err))
+			}
+		}()
 	}
 
 	c.JSON(http.StatusOK, APIResponse{

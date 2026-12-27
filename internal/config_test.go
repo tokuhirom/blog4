@@ -7,9 +7,10 @@ import (
 
 func TestConfig_GetHubUrls(t *testing.T) {
 	tests := []struct {
-		name    string
-		hubUrls string
-		want    []string
+		name     string
+		hubUrls  string
+		localDev bool
+		want     []string
 	}{
 		{
 			name:    "default hub URLs when HubUrls is empty",
@@ -34,11 +35,23 @@ func TestConfig_GetHubUrls(t *testing.T) {
 				"https://hub.example.com",
 			},
 		},
+		{
+			name:     "no hubs in local development by default",
+			localDev: true,
+			want:     nil,
+		},
+		{
+			name:     "explicit hub URLs in local development",
+			hubUrls:  "https://hub.example.com",
+			localDev: true,
+			want:     []string{"https://hub.example.com"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c := &Config{
-				HubUrls: tt.hubUrls,
+				HubUrls:  tt.hubUrls,
+				LocalDev: tt.localDev,
 			}
 			if got := c.GetHubUrls(); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("Config.GetHubUrls() = %v, want %v", got, tt.want)

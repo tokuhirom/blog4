@@ -19,6 +19,7 @@ import (
 
 	"github.com/tokuhirom/blog4/internal/ogimage"
 	"github.com/tokuhirom/blog4/internal/sobs"
+	"github.com/tokuhirom/blog4/internal/websub"
 
 	"github.com/tokuhirom/blog4/db/admin/admindb"
 )
@@ -32,6 +33,7 @@ type AdminHandler struct {
 	isSecure             bool
 	s3AttachmentsBaseUrl string
 	ogImageService       *ogimage.Service
+	feedNotifier         *websub.Notifier
 }
 
 // NewAdminHandler creates a new AdminHandler

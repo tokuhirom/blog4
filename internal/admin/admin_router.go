@@ -13,6 +13,7 @@ import (
 	"github.com/tokuhirom/blog4/internal"
 	"github.com/tokuhirom/blog4/internal/ogimage"
 	"github.com/tokuhirom/blog4/internal/sobs"
+	"github.com/tokuhirom/blog4/internal/websub"
 
 	"github.com/tokuhirom/blog4/db/admin/admindb"
 )
@@ -108,6 +109,8 @@ func SetupAdminRoutes(adminGroup *gin.RouterGroup, queries *admindb.Queries, sob
 
 	// Create handler
 	handler := NewAdminHandler(queries, sobsClient, cfg.AdminUser, cfg.AdminPassword, !cfg.LocalDev, cfg.S3AttachmentsBaseUrl, ogImageService)
+
+	handler.feedNotifier = websub.NewNotifier(cfg.GetHubUrls(), cfg.GetFeedUrl())
 
 	// Login page (no session middleware needed)
 	adminGroup.GET("/login", handler.RenderLoginPage)
