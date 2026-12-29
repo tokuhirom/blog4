@@ -300,6 +300,9 @@ body {
         flex-direction: column;
         text-decoration: none;
         color: inherit;
+        /* The list renders every entry, so skip layout and paint of off-screen cards.
+           This needs the fixed height above to keep the scroll position stable. */
+        content-visibility: auto;
     }
 
     .entry-card:hover {

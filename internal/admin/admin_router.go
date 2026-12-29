@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/gin-contrib/gzip"
 	"github.com/gin-gonic/gin"
 
 	"github.com/tokuhirom/blog4/internal"
@@ -146,7 +147,8 @@ func SetupAdminRoutes(adminGroup *gin.RouterGroup, store *entrystore.Git, sobsCl
 	adminGroup.GET("/entries/edit", handler.RenderEntryEditPage)
 
 	// JSON API routes (used by Preact apps)
-	adminGroup.GET("/api/entries", handler.APIListEntries)
+	// The list carries every entry's body, several MB in total, and the reverse proxy does not compress.
+	adminGroup.GET("/api/entries", gzip.Gzip(gzip.DefaultCompression), handler.APIListEntries)
 	adminGroup.POST("/api/entries/create", handler.APICreateEntry)
 	adminGroup.PUT("/api/entries/title", handler.APIUpdateTitle)
 	adminGroup.PUT("/api/entries/body", handler.APIUpdateBody)
