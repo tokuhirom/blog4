@@ -4,7 +4,8 @@ package entryrepo
 import (
 	"bytes"
 	"context"
-	"crypto/sha1" //nolint:gosec // git の blob の ID は SHA-1 で決まる
+	"crypto/sha1" //nolint:gosec // git の blob の ID に使われる
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -109,7 +110,7 @@ func (c *Client) ReplaceEntries(ctx context.Context, files entryfile.Files, dryR
 	if err != nil {
 		return Result{}, err
 	}
-	changes, result := diff(current, files)
+	changes, result := diff(current, files, head)
 	result.Commit = head
 	if dryRun || len(changes) == 0 {
 		return result, nil
@@ -128,7 +129,7 @@ func (c *Client) ReplaceEntries(ctx context.Context, files entryfile.Files, dryR
 	if err != nil {
 		return Result{}, err
 	}
-	if rest, _ := diff(saved, files); len(rest) > 0 {
+	if rest, _ := diff(saved, files, head); len(rest) > 0 {
 		return Result{}, fmt.Errorf("%d entries on GitHub do not match the database", len(rest))
 	}
 
@@ -197,11 +198,11 @@ func (c *Client) entryBlobs(ctx context.Context, treeSHA string) (map[string]str
 	return blobs, nil
 }
 
-func diff(current map[string]string, want entryfile.Files) ([]any, Result) {
+func diff(current map[string]string, want entryfile.Files, head string) ([]any, Result) {
 	var changes []any
 	var result Result
 	for name, content := range want {
-		if current[name] == blobSHA(content) {
+		if current[name] == blobSHA(content, head) {
 			continue
 		}
 		changes = append(changes, treeWrite{Path: name, Mode: "100644", Type: "blob", Content: string(content)})
@@ -216,9 +217,15 @@ func diff(current map[string]string, want entryfile.Files) ([]any, Result) {
 	return changes, result
 }
 
-// blobSHA は git がファイルの内容に付ける ID を返す
-func blobSHA(content []byte) string {
+// blobSHA は git がファイルの内容に付ける ID を返す。
+//
+// 方式は SHA-1 か SHA-256 で、リポジトリを作るときに決まる。同じリポジトリの ID ならどれでも
+// 方式が分かるので、like に渡されたコミットか blob の ID の長さで見分ける。
+func blobSHA(content []byte, like string) string {
 	hash := sha1.New() //nolint:gosec // git の仕様
+	if len(like) == hex.EncodedLen(sha256.Size) {
+		hash = sha256.New()
+	}
 	hash.Write([]byte("blob " + strconv.Itoa(len(content)) + "\x00"))
 	hash.Write(content)
 	return hex.EncodeToString(hash.Sum(nil))
