@@ -3,17 +3,21 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/caarlos0/env/v11"
 
 	"github.com/tokuhirom/blog4/db/admin/admindb"
 	"github.com/tokuhirom/blog4/internal"
 	"github.com/tokuhirom/blog4/internal/amazon"
+	"github.com/tokuhirom/blog4/internal/entryindex"
 	"github.com/tokuhirom/blog4/internal/entrylink"
+	"github.com/tokuhirom/blog4/internal/entryrepo"
 	"github.com/tokuhirom/blog4/internal/router"
 	"github.com/tokuhirom/blog4/internal/sobs"
 )
@@ -51,7 +55,16 @@ func DoMain() error {
 		return fmt.Errorf("failed to create SobsClient: %w", err)
 	}
 
-	r, err := router.BuildRouter(cfg, sqlDB, sobsClient)
+	publicDB := sqlDB
+	if cfg.EntriesDBPath != "" {
+		publicDB, err = openEntryIndex(context.Background(), &cfg)
+		if err != nil {
+			return err
+		}
+		startAmazonWorker(&cfg, publicDB)
+	}
+
+	r, err := router.BuildRouter(cfg, sqlDB, publicDB, sobsClient)
 	if err != nil {
 		return fmt.Errorf("failed to build router: %w", err)
 	}
@@ -94,4 +107,23 @@ func startAmazonWorker(cfg *internal.Config, sqlDB *sql.DB) {
 		return
 	}
 	go amazon.NewWorker(admindb.New(sqlDB), client).Run(context.Background())
+}
+
+// openEntryIndex opens the SQLite copy of the entry repository and keeps it up to date.
+func openEntryIndex(ctx context.Context, cfg *internal.Config) (*sql.DB, error) {
+	if cfg.EntriesGitHubRepo == "" || cfg.EntriesGitHubToken == "" {
+		return nil, errors.New("ENTRIES_DB_PATH needs ENTRIES_GITHUB_REPO and ENTRIES_GITHUB_TOKEN")
+	}
+	indexDB, err := entryindex.Open(ctx, cfg.EntriesDBPath)
+	if err != nil {
+		return nil, err
+	}
+	syncer := entryindex.NewSyncer(indexDB,
+		entryrepo.NewClient(cfg.EntriesGitHubRepo, cfg.EntriesGitHubBranch, cfg.EntriesGitHubToken),
+		time.FixedZone("Asia/Tokyo", cfg.TimeZoneOffset))
+	if err := syncer.Start(ctx); err != nil {
+		_ = indexDB.Close()
+		return nil, err
+	}
+	return indexDB, nil
 }

@@ -97,7 +97,11 @@ func (c *Client) ReplaceEntries(ctx context.Context, files entryfile.Files, dryR
 		return Result{}, err
 	}
 
-	head, treeSHA, err := c.head(ctx)
+	head, err := c.HeadCommit(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	treeSHA, err := c.treeOf(ctx, head)
 	if err != nil {
 		return Result{}, err
 	}
@@ -161,21 +165,15 @@ func (c *Client) requirePrivate(ctx context.Context) error {
 	return nil
 }
 
-// head はブランチの先頭のコミットと、その tree の ID を返す
-func (c *Client) head(ctx context.Context) (commitSHA, treeSHA string, err error) {
-	var ref struct {
-		Object object `json:"object"`
-	}
-	if err := c.do(ctx, http.MethodGet, "/git/ref/heads/"+url.PathEscape(c.branch), nil, &ref); err != nil {
-		return "", "", fmt.Errorf("failed to get branch %s: %w", c.branch, err)
-	}
+// treeOf はコミットの tree の ID を返す
+func (c *Client) treeOf(ctx context.Context, commitSHA string) (string, error) {
 	var commit struct {
 		Tree object `json:"tree"`
 	}
-	if err := c.do(ctx, http.MethodGet, "/git/commits/"+ref.Object.SHA, nil, &commit); err != nil {
-		return "", "", fmt.Errorf("failed to get commit %s: %w", ref.Object.SHA, err)
+	if err := c.do(ctx, http.MethodGet, "/git/commits/"+commitSHA, nil, &commit); err != nil {
+		return "", fmt.Errorf("failed to get commit %s: %w", commitSHA, err)
 	}
-	return ref.Object.SHA, commit.Tree.SHA, nil
+	return commit.Tree.SHA, nil
 }
 
 // entryBlobs は記事ファイルのパスと blob の ID を返す
@@ -226,35 +224,13 @@ func blobSHA(content []byte) string {
 	return hex.EncodeToString(hash.Sum(nil))
 }
 
+// do は JSON を送り、JSON の応答を out に入れる。out が nil なら応答は捨てる。
 func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
-	var reader io.Reader
-	if body != nil {
-		data, err := json.Marshal(body)
-		if err != nil {
-			return fmt.Errorf("failed to encode request: %w", err)
-		}
-		reader = bytes.NewReader(data)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+"/repos/"+c.repo+path, reader)
-	if err != nil {
-		return fmt.Errorf("failed to create request: %w", err)
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("Authorization", "Bearer "+c.token)
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.request(ctx, method, path, "application/vnd.github+json", body)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		var apiError struct {
-			Message string `json:"message"`
-		}
-		_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&apiError)
-		return fmt.Errorf("GitHub returned %s: %s", resp.Status, apiError.Message)
-	}
 	if out == nil {
 		return nil
 	}
@@ -262,4 +238,39 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 		return fmt.Errorf("failed to decode response: %w", err)
 	}
 	return nil
+}
+
+// request は成功した応答だけを返す。呼び出し側が Body を閉じる。
+func (c *Client) request(ctx context.Context, method, path, accept string, body any) (*http.Response, error) {
+	var reader io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return nil, fmt.Errorf("failed to encode request: %w", err)
+		}
+		reader = bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+"/repos/"+c.repo+path, reader)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+	if accept != "" {
+		req.Header.Set("Accept", accept)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		defer func() { _ = resp.Body.Close() }()
+		var apiError struct {
+			Message string `json:"message"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&apiError)
+		return nil, fmt.Errorf("GitHub returned %s: %s", resp.Status, apiError.Message)
+	}
+	return resp, nil
 }
