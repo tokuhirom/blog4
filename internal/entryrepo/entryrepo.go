@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/tokuhirom/blog4/db/admin/admindb"
 	"github.com/tokuhirom/blog4/internal/entryfile"
 )
 
@@ -83,6 +84,16 @@ type treeDeletion struct {
 	Mode string  `json:"mode"`
 	Type string  `json:"type"`
 	SHA  *string `json:"sha"`
+}
+
+// PushAll は DB の全記事をブランチに反映する。DB は読むだけで変更しない。
+func (c *Client) PushAll(ctx context.Context, queries *admindb.Queries, dryRun bool) (Result, entryfile.Counts, error) {
+	files, counts, err := entryfile.Load(ctx, queries)
+	if err != nil {
+		return Result{}, entryfile.Counts{}, err
+	}
+	result, err := c.ReplaceEntries(ctx, files, dryRun)
+	return result, counts, err
 }
 
 // ReplaceEntries はブランチの記事ファイルを files と同じ内容にするコミットを 1 つ作る。

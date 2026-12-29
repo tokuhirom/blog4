@@ -473,3 +473,21 @@ func TestUploadImage(t *testing.T) {
 	assert.Equal(t, "image/png", obj.contentType)
 	assert.Contains(t, obj.body, "png data")
 }
+
+func TestPushEntriesPage(t *testing.T) {
+	c := newLoggedInClient(t, nil)
+	assert.Contains(t, c.get("/admin/push-entries").Body.String(), "ENTRIES_GITHUB_TOKEN")
+	assert.Equal(t, http.StatusNotFound, c.get("/admin/api/push-entries").Code)
+
+	c = newLoggedInClient(t, func(cfg *internal.Config) {
+		cfg.EntriesGitHubRepo = "owner/entries"
+		cfg.EntriesGitHubToken = "secret-token"
+	})
+	page := c.get("/admin/push-entries").Body.String()
+	assert.Contains(t, page, "owner/entries")
+	assert.NotContains(t, page, "secret-token")
+	assert.Equal(t, http.StatusOK, c.get("/admin/api/push-entries").Code)
+	c.cookie = nil
+	assert.Equal(t, http.StatusFound, c.get("/admin/push-entries").Code)
+	assert.Equal(t, http.StatusUnauthorized, c.sendJSON(http.MethodPost, "/admin/api/push-entries", map[string]bool{"dry_run": false}).Code)
+}

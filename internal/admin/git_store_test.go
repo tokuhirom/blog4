@@ -63,6 +63,8 @@ func TestAdminOnEntryRepository(t *testing.T) {
 	assert.JSONEq(t, "[]", c.get("/admin/api/sync-problems").Body.String())
 	assert.Contains(t, c.get("/admin/api/entries").Body.String(), `"body":"new"`)
 
+	assert.Equal(t, http.StatusNotFound, c.sendJSON(http.MethodPost, "/admin/api/push-entries", map[string]bool{"dry_run": false}).Code)
+
 	assert.Equal(t, http.StatusOK, c.sendJSON(http.MethodDelete, entryURL("delete", "entry"), nil).Code)
 	assert.Empty(t, fake.File(name))
 }

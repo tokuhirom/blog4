@@ -172,8 +172,15 @@ func SetupAdminRoutes(adminGroup *gin.RouterGroup, store entrystore.Store, sobsC
 	adminGroup.POST("/api/entries/preview", handler.APIPreviewMarkdown)
 	adminGroup.POST("/api/entries/upload", handler.UploadEntryImage)
 
-	if syncer, ok := store.(entrystore.Syncer); ok {
-		setupSyncRoutes(adminGroup, syncer)
+	switch store := store.(type) {
+	case *entrystore.Database:
+		setupPushRoutes(adminGroup, cfg, store.Queries)
+	case entrystore.Syncer:
+		setupSyncRoutes(adminGroup, store)
+		// The repository is the source now: pushing the database would overwrite it
+		adminGroup.GET("/push-entries", func(c *gin.Context) {
+			c.Redirect(http.StatusFound, "https://github.com/"+cfg.EntriesGitHubRepo)
+		})
 	}
 
 	// Static files

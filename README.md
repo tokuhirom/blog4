@@ -151,6 +151,8 @@ blog4 push-entries
 blog4 export-entries DIR
 ```
 
+The GitHub page in the admin menu (`/admin/push-entries`) runs `push-entries` from the browser.
+
 `push-entries` needs these variables:
 
 - `ENTRIES_GITHUB_REPO`: `owner/name`. The command refuses to push to a public repository.
