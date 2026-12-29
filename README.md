@@ -137,6 +137,26 @@ go test -race ./...
 
 For AI-assisted development with Claude Code, refer to [CLAUDE.md](./CLAUDE.md) for specific workflow instructions.
 
+## Copying entries to GitHub
+
+Entries are moving from the database to files in a private repository, [tokuhirom/blog4-entries](https://github.com/tokuhirom/blog4-entries). Until the switch, the database stays the source of truth and these commands only read it. They use the same `DATABASE_*` variables as the server.
+
+```bash
+# Make the repository match the database, in one commit. Run it as often as you like.
+# Edits made only in the repository are overwritten. -dry-run shows the counts without committing.
+blog4 push-entries -dry-run
+blog4 push-entries
+
+# Write the same files to a local directory instead
+blog4 export-entries DIR
+```
+
+`push-entries` needs these variables:
+
+- `ENTRIES_GITHUB_REPO`: `owner/name`. The command refuses to push to a public repository.
+- `ENTRIES_GITHUB_TOKEN`: a fine-grained personal access token limited to that repository, with read and write access to Contents.
+- `ENTRIES_GITHUB_BRANCH`: defaults to `main`.
+
 ## Deployment
 
 Pushes to `main` publish a Docker image to `ghcr.io/tokuhirom/blog4`, and the application runs on a VPS from that image. See `Dockerfile` for the build configuration.
