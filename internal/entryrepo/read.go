@@ -104,7 +104,7 @@ func readContent(r io.Reader, name, sha string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to read %s: %w", name, err)
 	}
-	if blobSHA(content) != sha {
+	if blobSHA(content, sha) != sha {
 		return nil, fmt.Errorf("content of %s does not match blob %s", name, sha)
 	}
 	return content, nil
