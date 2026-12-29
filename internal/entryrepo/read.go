@@ -38,7 +38,7 @@ func (c *Client) ListEntries(ctx context.Context, commit string) (map[string]str
 	if err != nil {
 		return nil, err
 	}
-	return c.entryBlobs(ctx, treeSHA)
+	return c.blobs(ctx, treeSHA, isEntry)
 }
 
 // ReadEntries は blobs (パス → blob の ID) の内容を読む。内容は blob の ID と一致することを確かめてある。
@@ -104,7 +104,7 @@ func readContent(r io.Reader, name, sha string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to read %s: %w", name, err)
 	}
-	if blobSHA(content, sha) != sha {
+	if BlobSHA(content, sha) != sha {
 		return nil, fmt.Errorf("content of %s does not match blob %s", name, sha)
 	}
 	return content, nil

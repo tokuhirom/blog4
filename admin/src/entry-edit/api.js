@@ -49,3 +49,28 @@ export async function uploadImage(file) {
     });
     return res.json();
 }
+
+/** @returns {Promise<{state: string, message?: string, remote?: {title: string, body: string}}>} */
+export async function fetchSyncStatus(path) {
+    const res = await fetch(`/admin/api/entries/sync?path=${encodeURIComponent(path)}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+}
+
+/**
+ * Asks the server to commit saved edits now. Used while the page is being closed, so delivery is
+ * not certain; the server commits by itself a minute after the last edit anyway.
+ */
+export function commitNow(path) {
+    navigator.sendBeacon(`/admin/api/entries/sync?path=${encodeURIComponent(path)}`);
+}
+
+/** @param {'draft' | 'remote'} keep */
+export async function resolveConflict(path, keep) {
+    const res = await fetch(`/admin/api/entries/resolve?path=${encodeURIComponent(path)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keep }),
+    });
+    return res.json();
+}

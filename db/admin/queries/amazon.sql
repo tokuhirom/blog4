@@ -20,3 +20,8 @@ SELECT body
 FROM entry
 WHERE visibility = 'public'
     AND body LIKE '%[asin:%';
+
+-- name: ListAmazonCache :many
+SELECT asin, title, image_medium_url, link
+FROM amazon_cache
+ORDER BY asin;

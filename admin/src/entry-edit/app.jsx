@@ -3,6 +3,7 @@ import { TitleInput } from './components/TitleInput.jsx';
 import { BodyEditor } from './components/BodyEditor.jsx';
 import { Sidebar } from './components/Sidebar.jsx';
 import { SaveProblem } from './components/SaveProblem.jsx';
+import { SyncStatus } from './components/SyncStatus.jsx';
 import { EntrySaver } from './entry-saver.js';
 import * as api from './api.js';
 import { isPlaceholderTitle, splitLeadingTitle } from './pasted-title.js';
@@ -81,15 +82,25 @@ export function App({ initData }) {
         // Leaving: phones may kill a hidden page without beforeunload.
         // Coming back: the user may have just logged in again in another tab.
         const saveNow = () => saver.saveNow();
+        const commitNow = () => {
+            if (initData.syncs) api.commitNow(initData.path);
+        };
+        const handleVisibility = async () => {
+            await saver.saveNow();
+            if (document.visibilityState === 'hidden') commitNow();
+        };
         window.addEventListener('beforeunload', handleBeforeUnload);
+        // Navigating away does not always fire visibilitychange
+        window.addEventListener('pagehide', commitNow);
         window.addEventListener('online', saveNow);
-        document.addEventListener('visibilitychange', saveNow);
+        document.addEventListener('visibilitychange', handleVisibility);
         return () => {
             window.removeEventListener('beforeunload', handleBeforeUnload);
+            window.removeEventListener('pagehide', commitNow);
             window.removeEventListener('online', saveNow);
-            document.removeEventListener('visibilitychange', saveNow);
+            document.removeEventListener('visibilitychange', handleVisibility);
         };
-    }, [saver]);
+    }, [saver, initData]);
 
     const handleTitleChange = useCallback((title) => {
         dispatch({ type: 'SET_TITLE', value: title });
@@ -135,6 +146,22 @@ export function App({ initData }) {
         }
     }, [initData.path, saver, showFeedback]);
 
+    const handleResolve = useCallback(async (keep) => {
+        // Edits still in the editor belong to the draft
+        await saver.saveNow();
+        if (keep === 'draft' && saver.hasUnsavedChanges()) {
+            showFeedback({ type: 'error', message: '保存できていない変更があるため、上書きしていません。' });
+            return false;
+        }
+        const data = await api.resolveConflict(initData.path, keep);
+        if (!handleApiResponse(data)) return false;
+        if (keep === 'remote') {
+            saver.discard();
+            window.location.reload();
+        }
+        return true;
+    }, [initData.path, saver, handleApiResponse, showFeedback]);
+
     const handleRegenerateImage = useCallback(async () => {
         try {
             const data = await api.regenerateImage(initData.path);
@@ -148,6 +175,7 @@ export function App({ initData }) {
         <div class="edit-container">
             <div class="edit-main">
                 <SaveProblem problem={state.saveProblem} />
+                {initData.syncs && <SyncStatus path={initData.path} onResolve={handleResolve} />}
                 <TitleInput value={state.title} onChange={handleTitleChange} />
                 <BodyEditor
                     initialBody={initData.body}

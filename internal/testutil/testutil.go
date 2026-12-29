@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tokuhirom/blog4/internal"
+	"github.com/tokuhirom/blog4/internal/entrystore"
 	"github.com/tokuhirom/blog4/internal/router"
 	"github.com/tokuhirom/blog4/internal/sobs"
 )
@@ -31,6 +32,12 @@ const (
 func repoRoot() string {
 	_, file, _, _ := runtime.Caller(0)
 	return filepath.Join(filepath.Dir(file), "..", "..")
+}
+
+// ChdirToRepoRoot lets the test read templates and static files, whose paths are relative.
+func ChdirToRepoRoot(t *testing.T) {
+	t.Helper()
+	t.Chdir(repoRoot())
 }
 
 // NewDB creates an empty database with the production schema, and drops it when the test ends.
@@ -127,7 +134,7 @@ func NewApp(t *testing.T, configure func(*internal.Config)) (http.Handler, *sql.
 		cfg.S3AttachmentsBucketName, cfg.S3BackupBucketName, cfg.S3Endpoint, !cfg.LocalDev)
 	require.NoError(t, err)
 
-	handler, err := router.BuildRouter(cfg, db, db, sobsClient)
+	handler, err := router.BuildRouter(cfg, entrystore.NewDatabase(db), db, sobsClient)
 	require.NoError(t, err)
 	return handler, db
 }

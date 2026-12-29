@@ -107,6 +107,49 @@ body {
     text-decoration: underline;
 }
 
+/* Whether saved edits have reached GitHub */
+.sync-status {
+    margin: 0;
+    font-size: 13px;
+    color: #666;
+}
+
+.sync-status-retrying,
+.sync-status-rejected {
+    color: #b71c1c;
+}
+
+.sync-conflict,
+.sync-problems {
+    margin: 0;
+    padding: 12px 16px;
+    background: #fff3e0;
+    border: 1px solid #ef6c00;
+    border-radius: 4px;
+    overflow-wrap: anywhere;
+}
+
+.sync-problems {
+    margin-bottom: 16px;
+    padding-left: 32px;
+}
+
+.sync-conflict textarea {
+    box-sizing: border-box;
+    width: 100%;
+}
+
+.sync-conflict .btn {
+    width: auto;
+}
+
+.sync-conflict-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+}
+
 @keyframes fadeIn {
     from { opacity: 0; transform: translateY(-10px); }
     to { opacity: 1; transform: translateY(0); }

@@ -10,20 +10,19 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/tokuhirom/blog4/internal"
-	"github.com/tokuhirom/blog4/internal/entrylink"
+	"github.com/tokuhirom/blog4/internal/entrystore"
 	"github.com/tokuhirom/blog4/internal/public"
 	"github.com/tokuhirom/blog4/internal/sobs"
 
 	"github.com/tokuhirom/blog4/internal/middleware"
 
-	"github.com/tokuhirom/blog4/db/admin/admindb"
 	"github.com/tokuhirom/blog4/db/public/publicdb"
 	"github.com/tokuhirom/blog4/internal/admin"
 )
 
-// BuildRouter builds the application's router. Public pages read publicDB, which is either
-// sqlDB itself or the SQLite copy of the entry repository.
-func BuildRouter(cfg internal.Config, sqlDB, publicDB *sql.DB, sobsClient *sobs.SobsClient) (*gin.Engine, error) {
+// BuildRouter builds the application's router. The admin pages use store. Public pages read
+// publicDB, which is either the MySQL database or the SQLite copy of the entry repository.
+func BuildRouter(cfg internal.Config, store entrystore.Store, publicDB *sql.DB, sobsClient *sobs.SobsClient) (*gin.Engine, error) {
 	// Validate admin config
 	if cfg.AdminUser == "" {
 		slog.Warn("AdminUser is not set")
@@ -64,9 +63,8 @@ func BuildRouter(cfg internal.Config, sqlDB, publicDB *sql.DB, sobsClient *sobs.
 	})
 
 	// Setup admin routes
-	adminQueries := admindb.New(sqlDB)
 	adminGroup := r.Group("/admin")
-	admin.SetupAdminRoutes(adminGroup, adminQueries, entrylink.NewUpdater(sqlDB), sobsClient, cfg)
+	admin.SetupAdminRoutes(adminGroup, store, sobsClient, cfg)
 
 	// Setup public routes
 	publicQueries := publicdb.New(publicDB)

@@ -30,6 +30,7 @@ type PushState struct {
 	Deleted  int    `json:"deleted"`
 	Public   int    `json:"public"`
 	Private  int    `json:"private"`
+	Products int    `json:"products"` // Amazon の商品情報の件数
 }
 
 type pushFunc func(ctx context.Context, dryRun bool) (entryrepo.Result, entryfile.Counts, error)
@@ -75,6 +76,7 @@ func (j *pushJob) run(dryRun bool) {
 			slog.Int("written", result.Written), slog.Int("deleted", result.Deleted),
 			slog.Int("public", counts.Public), slog.Int("private", counts.Private))
 		state.Commit = result.Commit
+		state.Products = result.AmazonProducts
 		state.Written, state.Deleted = result.Written, result.Deleted
 		state.Public, state.Private = counts.Public, counts.Private
 	}

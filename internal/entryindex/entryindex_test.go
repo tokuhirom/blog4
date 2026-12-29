@@ -22,6 +22,7 @@ import (
 	"github.com/tokuhirom/blog4/internal"
 	"github.com/tokuhirom/blog4/internal/entryfile"
 	"github.com/tokuhirom/blog4/internal/entryindex"
+	"github.com/tokuhirom/blog4/internal/entryrepo"
 	"github.com/tokuhirom/blog4/internal/public"
 	"github.com/tokuhirom/blog4/internal/testutil"
 )
@@ -215,4 +216,21 @@ func TestPublicPagesMatchDatabase(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAddAmazonProducts(t *testing.T) {
+	db, _, _ := newSyncer(t)
+	title, newTitle := "Title", "From the API"
+	require.NoError(t, entryindex.AddAmazonProducts(t.Context(), db, []entryrepo.AmazonProduct{{ASIN: "B1", Title: &title, Link: "https://example.com/1"}}))
+	_, err := db.Exec("UPDATE amazon_cache SET title = ?", newTitle)
+	require.NoError(t, err)
+	require.NoError(t, entryindex.AddAmazonProducts(t.Context(), db, []entryrepo.AmazonProduct{
+		{ASIN: "B1", Title: &title, Link: "https://example.com/1"},
+		{ASIN: "B2", Link: "https://example.com/2"},
+	}))
+	products, err := admindb.New(db).ListAmazonCache(t.Context())
+	require.NoError(t, err)
+	require.Len(t, products, 2)
+	assert.Equal(t, newTitle, products[0].Title.String)
+	assert.False(t, products[1].Title.Valid)
 }
