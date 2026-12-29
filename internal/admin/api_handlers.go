@@ -207,41 +207,6 @@ func (h *AdminHandler) APIPreviewMarkdown(c *gin.Context) {
 	c.JSON(http.StatusOK, APIPreviewMarkdownResponse{HTML: string(html)})
 }
 
-// APIEntryCard represents a single entry in the list API response
-type APIEntryCard struct {
-	Path        string `json:"path"`
-	Title       string `json:"title"`
-	Body        string `json:"body"`
-	BodyPreview string `json:"body_preview"`
-	Visibility  string `json:"visibility"`
-	ImageURL    string `json:"image_url"`
-}
-
-// APIListEntries は全エントリ (private 含む、検索用に body 全文も) を JSON で返す。
-// 絞り込み・検索は Preact 側 (クライアント) が担う。
-func (h *AdminHandler) APIListEntries(c *gin.Context) {
-	entries, err := h.store.ListEntries(c.Request.Context())
-	if err != nil {
-		slog.Error("failed to list entries", slog.Any("error", err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get entries"})
-		return
-	}
-
-	cards := make([]APIEntryCard, 0, len(entries))
-	for _, e := range entries {
-		cards = append(cards, APIEntryCard{
-			Path:        e.Path,
-			Title:       e.Title,
-			Body:        e.Body,
-			BodyPreview: simplifyMarkdown(e.Body),
-			Visibility:  e.Visibility,
-			ImageURL:    e.Image,
-		})
-	}
-
-	c.JSON(http.StatusOK, cards)
-}
-
 // APICreateEntryRequest is the JSON request body for creating an entry
 type APICreateEntryRequest struct {
 	Title string `json:"title"`

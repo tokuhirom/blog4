@@ -87,23 +87,6 @@ func simplifyMarkdown(text string) string {
 	return text
 }
 
-// RenderEntriesPage はエントリ一覧ページのシェルを返す。
-// 一覧データの取得・検索は Preact 側が /admin/api/entries (全件) を使って行う。
-func (h *AdminHandler) RenderEntriesPage(c *gin.Context) {
-	tmpl, err := template.ParseFiles(
-		"admin/templates/layout.html",
-		"admin/templates/entries.html",
-	)
-	if err != nil {
-		slog.Error("failed to parse template", slog.Any("error", err))
-		c.String(500, "Internal Server Error")
-		return
-	}
-
-	c.Header("Content-Type", "text/html; charset=utf-8")
-	_ = tmpl.ExecuteTemplate(c.Writer, "layout", nil)
-}
-
 // EntryEditData holds data for the entry edit page
 type EntryEditData struct {
 	Path       string

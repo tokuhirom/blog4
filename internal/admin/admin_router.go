@@ -140,15 +140,16 @@ func SetupAdminRoutes(adminGroup *gin.RouterGroup, store *entrystore.Git, sobsCl
 	adminGroup.GET("/entries", func(c *gin.Context) {
 		c.Redirect(http.StatusFound, "/admin/entries/search")
 	})
-	adminGroup.GET("/entries/search", handler.RenderEntriesPage)
+	// The reverse proxy does not compress.
+	compress := gzip.Gzip(gzip.DefaultCompression)
+	adminGroup.GET("/entries/search", compress, handler.RenderEntriesPage)
 
 	// Entry routes with query parameter (supports both slug and date-based paths)
 	// Examples: /entries/edit?path=getting-started, /entries/edit?path=2024/01/01/120000
 	adminGroup.GET("/entries/edit", handler.RenderEntryEditPage)
 
 	// JSON API routes (used by Preact apps)
-	// The list carries every entry's body, several MB in total, and the reverse proxy does not compress.
-	adminGroup.GET("/api/entries", gzip.Gzip(gzip.DefaultCompression), handler.APIListEntries)
+	adminGroup.GET("/api/entries", compress, handler.APIListEntries)
 	adminGroup.POST("/api/entries/create", handler.APICreateEntry)
 	adminGroup.PUT("/api/entries/title", handler.APIUpdateTitle)
 	adminGroup.PUT("/api/entries/body", handler.APIUpdateBody)

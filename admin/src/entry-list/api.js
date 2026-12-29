@@ -1,5 +1,7 @@
-export async function fetchAllEntries() {
-    const res = await fetch('/admin/api/entries');
+/** One page of the entry list: { entries, has_more }. */
+export async function fetchEntries(query, offset, signal) {
+    const params = new URLSearchParams({ q: query, offset });
+    const res = await fetch(`/admin/api/entries?${params}`, { signal });
     if (!res.ok) throw new Error('Failed to fetch entries');
     return res.json();
 }

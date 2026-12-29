@@ -40,7 +40,7 @@ func TestEditsReachRepository(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, c.sendJSON(http.MethodPost, entryURL("resolve", "entry"), admin.APIResolveConflictRequest{Keep: "draft"}).Code)
 	assert.Equal(t, http.StatusBadRequest, c.sendJSON(http.MethodPost, entryURL("resolve", "entry"), admin.APIResolveConflictRequest{}).Code)
 	assert.JSONEq(t, "[]", c.get("/admin/api/sync-problems").Body.String())
-	assert.Contains(t, c.get("/admin/api/entries").Body.String(), `"body":"new"`)
+	assert.Contains(t, c.get("/admin/api/entries").Body.String(), `"body_preview":"new"`)
 
 	assert.Equal(t, http.StatusOK, c.sendJSON(http.MethodDelete, entryURL("delete", "entry"), nil).Code)
 	assert.Empty(t, c.db.Repo.File(name))
