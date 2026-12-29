@@ -192,9 +192,13 @@ func (g *Git) tryCommit(ctx context.Context, w entryindex.Writer, path string) e
 	if err != nil {
 		return g.block(ctx, d, problemRejected, err.Error())
 	}
+	head, err := w.Commit(ctx)
+	if err != nil {
+		return err
+	}
 	// 応答を受け取れなくても次に見分けられるように、送る前に記録する
 	if _, err := g.db.ExecContext(ctx, "UPDATE draft SET base_sha = ?, sent_sha = ? WHERE path = ?",
-		base, entryrepo.BlobSHA(content), d.path); err != nil {
+		base, entryrepo.BlobSHA(content, head), d.path); err != nil {
 		return fmt.Errorf("failed to record commit of %s: %w", path, err)
 	}
 	commit, err := g.repo.WriteFile(ctx, name, content, base, commitMessage(s.committed, d.Entry))

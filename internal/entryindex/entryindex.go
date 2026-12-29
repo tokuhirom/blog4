@@ -171,6 +171,9 @@ func (s *Syncer) Exclusive(f func(Writer) error) error {
 	return f(Writer{s})
 }
 
+// Commit は写しが表しているコミットを返す
+func (w Writer) Commit(ctx context.Context) (string, error) { return w.s.commit(ctx) }
+
 // Sync はリポジトリの変更を取り込む
 func (w Writer) Sync(ctx context.Context) error { return w.s.sync(ctx) }
 

@@ -23,6 +23,7 @@ type fakeGitHub struct {
 	public     bool
 	rejectPush bool
 	corrupt    bool
+	like       string // blob の ID の方式を決めるコミットの ID
 
 	trees     map[string]map[string]string // tree の ID → パス → 内容
 	commits   map[string]string            // コミットの ID → tree の ID
@@ -64,13 +65,13 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && strings.HasPrefix(path, "/git/trees/"):
 		entries := []treeEntry{{Path: "entries", Type: "tree"}}
 		for name, content := range f.trees[strings.TrimPrefix(path, "/git/trees/")] {
-			entries = append(entries, treeEntry{Path: name, Type: "blob", SHA: BlobSHA([]byte(content))})
+			entries = append(entries, treeEntry{Path: name, Type: "blob", SHA: BlobSHA([]byte(content), f.like)})
 		}
 		reply(map[string]any{"tree": entries})
 	case r.Method == http.MethodGet && strings.HasPrefix(path, "/git/blobs/"):
 		f.blobGets++
 		for _, content := range f.files() {
-			if BlobSHA([]byte(content)) == strings.TrimPrefix(path, "/git/blobs/") {
+			if BlobSHA([]byte(content), f.like) == strings.TrimPrefix(path, "/git/blobs/") {
 				_, _ = w.Write([]byte(content))
 				return
 			}
@@ -168,7 +169,7 @@ func (f *fakeGitHub) changeFile(w http.ResponseWriter, r *http.Request, name str
 	case !exists && r.Method == http.MethodDelete:
 		fail(http.StatusNotFound)
 		return
-	case req.SHA != nil && *req.SHA != BlobSHA([]byte(current)):
+	case req.SHA != nil && *req.SHA != BlobSHA([]byte(current), f.like):
 		fail(http.StatusConflict)
 		return
 	}
@@ -179,7 +180,7 @@ func (f *fakeGitHub) changeFile(w http.ResponseWriter, r *http.Request, name str
 		delete(tree, name)
 	} else {
 		tree[name] = string(req.Content)
-		response["content"] = object{SHA: BlobSHA(req.Content)}
+		response["content"] = object{SHA: BlobSHA(req.Content, f.like)}
 	}
 	parent := f.head
 	treeSHA := fmt.Sprintf("tree%d", len(f.trees))
@@ -198,7 +199,7 @@ func TestWriteAndDeleteFile(t *testing.T) {
 
 	created, err := client.WriteFile(t.Context(), name, []byte("本文\r\n"), "", "追加")
 	require.NoError(t, err)
-	assert.Equal(t, Commit{SHA: "commit1", Parent: "commit0", BlobSHA: BlobSHA([]byte("本文\r\n"))}, created)
+	assert.Equal(t, Commit{SHA: "commit1", Parent: "commit0", BlobSHA: BlobSHA([]byte("本文\r\n"), fake.like)}, created)
 	assert.Equal(t, "本文\r\n", fake.files()[name])
 	assert.Equal(t, 2027, client.TokenExpiry().Year())
 
@@ -298,8 +299,26 @@ func TestReplaceEntriesRefuses(t *testing.T) {
 }
 
 func TestBlobSHAMatchesGit(t *testing.T) {
-	// printf 'hello\n' | git hash-object --stdin
-	assert.Equal(t, "ce013625030ba8dba906f756967f9e9ca394464a", BlobSHA([]byte("hello\n")))
+	// printf 'hello\n' | git hash-object --stdin (git init --object-format=sha1 / sha256 の中で)
+	assert.Equal(t, "ce013625030ba8dba906f756967f9e9ca394464a", BlobSHA([]byte("hello\n"), strings.Repeat("0", 40)))
+	assert.Equal(t, "2cf8d83d9ee29543b34a87727421fdecb7e3f3a183d337639025de576db9ebb4", BlobSHA([]byte("hello\n"), strings.Repeat("0", 64)))
+}
+
+func TestSHA256Repository(t *testing.T) {
+	fake, client := newFakeGitHub(t, map[string]string{"entries/same.md": "same", "entries/old.md": "old"})
+	head := strings.Repeat("0", 64)
+	fake.like, fake.head = head, head
+	fake.commits[head] = "tree0"
+	files := entryfile.Files{"entries/same.md": []byte("same"), "entries/old.md": []byte("new")}
+
+	result, err := client.ReplaceEntries(t.Context(), files, false)
+	require.NoError(t, err)
+	assert.Equal(t, 1, result.Written)
+	blobs, err := client.ListEntries(t.Context(), result.Commit)
+	require.NoError(t, err)
+	got, err := client.ReadEntries(t.Context(), result.Commit, blobs)
+	require.NoError(t, err)
+	assert.Equal(t, files, got)
 }
 
 func TestReadEntries(t *testing.T) {

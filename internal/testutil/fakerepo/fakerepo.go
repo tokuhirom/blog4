@@ -14,6 +14,7 @@ import (
 )
 
 // Repo is an in-memory entry repository, used in place of entryrepo.Client.
+// Like the real one, it uses SHA-256 object IDs.
 type Repo struct {
 	mu       sync.Mutex
 	files    map[string]string
@@ -58,7 +59,7 @@ func (f *Repo) Messages() []string {
 	return append([]string{}, f.messages...)
 }
 
-func (f *Repo) head() string { return fmt.Sprintf("commit%d", f.commits) }
+func (f *Repo) head() string { return fmt.Sprintf("%064d", f.commits) }
 
 func (f *Repo) HeadCommit(context.Context) (string, error) {
 	f.mu.Lock()
@@ -71,7 +72,7 @@ func (f *Repo) ListEntries(context.Context, string) (map[string]string, error) {
 	defer f.mu.Unlock()
 	blobs := make(map[string]string)
 	for name, content := range f.files {
-		blobs[name] = entryrepo.BlobSHA([]byte(content))
+		blobs[name] = entryrepo.BlobSHA([]byte(content), f.head())
 	}
 	return blobs, nil
 }
@@ -89,7 +90,7 @@ func (f *Repo) ReadEntries(_ context.Context, _ string, blobs map[string]string)
 func (f *Repo) WriteFile(_ context.Context, name string, content []byte, baseSHA, message string) (entryrepo.Commit, error) {
 	return f.change(name, baseSHA, message, func() string {
 		f.files[name] = string(content)
-		return entryrepo.BlobSHA(content)
+		return entryrepo.BlobSHA(content, f.head())
 	})
 }
 
@@ -110,7 +111,7 @@ func (f *Repo) change(name, baseSHA, message string, apply func() string) (entry
 	defer f.mu.Unlock()
 	current := ""
 	if content, ok := f.files[name]; ok {
-		current = entryrepo.BlobSHA([]byte(content))
+		current = entryrepo.BlobSHA([]byte(content), f.head())
 	}
 	if current != baseSHA {
 		return entryrepo.Commit{}, entryrepo.ErrStale

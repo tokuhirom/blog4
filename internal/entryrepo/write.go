@@ -42,7 +42,7 @@ func (c *Client) WriteFile(ctx context.Context, name string, content []byte, bas
 	if err != nil {
 		return Commit{}, err
 	}
-	if commit.BlobSHA != BlobSHA(content) {
+	if commit.BlobSHA != BlobSHA(content, commit.SHA) {
 		return Commit{}, fmt.Errorf("content of %s on GitHub does not match what was sent", name)
 	}
 	return commit, nil
