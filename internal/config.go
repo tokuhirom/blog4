@@ -45,6 +45,12 @@ type Config struct {
 	// 9*60*60=32400 is JST
 	TimeZoneOffset int `env:"TIMEZONE_OFFSET" envDefault:"32400"`
 
+	// GitHub repository that holds the entries as files. The token needs only
+	// read and write access to the contents of that repository.
+	EntriesGitHubRepo   string `env:"ENTRIES_GITHUB_REPO"` // owner/name
+	EntriesGitHubBranch string `env:"ENTRIES_GITHUB_BRANCH" envDefault:"main"`
+	EntriesGitHubToken  string `env:"ENTRIES_GITHUB_TOKEN"`
+
 	// OG image generation
 	OGImageEnabled  bool   `env:"OG_IMAGE_ENABLED" envDefault:"true"`
 	OGImageFontPath string `env:"OG_IMAGE_FONT_PATH" envDefault:"/usr/share/fonts/opentype/ipafont-gothic/ipagp.ttf"`

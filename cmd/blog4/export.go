@@ -18,8 +18,10 @@ func runCommand(name string, args []string) error {
 	switch name {
 	case "export-entries":
 		return exportEntries(args)
+	case "push-entries":
+		return pushEntries(args)
 	default:
-		return fmt.Errorf("unknown command %q (available: export-entries)", name)
+		return fmt.Errorf("unknown command %q (available: export-entries, push-entries)", name)
 	}
 }
 
@@ -44,12 +46,12 @@ func exportEntries(args []string) error {
 	}
 	defer func() { _ = sqlDB.Close() }()
 
-	result, err := entryfile.Export(context.Background(), admindb.New(sqlDB), flags.Arg(0), *replace)
+	counts, err := entryfile.Export(context.Background(), admindb.New(sqlDB), flags.Arg(0), *replace)
 	if err != nil {
 		return err
 	}
 	slog.Info("exported and verified all entries",
-		slog.Int("total", result.Public+result.Private),
-		slog.Int("public", result.Public), slog.Int("private", result.Private))
+		slog.Int("total", counts.Public+counts.Private),
+		slog.Int("public", counts.Public), slog.Int("private", counts.Private))
 	return nil
 }

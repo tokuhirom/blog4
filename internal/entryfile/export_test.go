@@ -24,7 +24,7 @@ func TestExport(t *testing.T) {
 
 	result, err := entryfile.Export(t.Context(), queries, dir, false)
 	require.NoError(t, err)
-	assert.Equal(t, entryfile.ExportResult{Public: 1, Private: 1}, result)
+	assert.Equal(t, entryfile.Counts{Public: 1, Private: 1}, result)
 
 	data, err := os.ReadFile(filepath.Join(dir, "entries/2026/01/02/030405.md"))
 	require.NoError(t, err)
@@ -46,7 +46,7 @@ func TestExport(t *testing.T) {
 
 	result, err = entryfile.Export(t.Context(), queries, dir, true)
 	require.NoError(t, err)
-	assert.Equal(t, entryfile.ExportResult{Public: 1}, result)
+	assert.Equal(t, entryfile.Counts{Public: 1}, result)
 	assert.NoFileExists(t, filepath.Join(dir, "entries/draft.md"))
 }
 
