@@ -168,6 +168,7 @@ func fromRow(row admindb.AdminListAllEntriesRow) Entry {
 		CreatedAt:    timePtr(row.CreatedAt),
 		PublishedAt:  timePtr(row.PublishedAt),
 		LastEditedAt: timePtr(row.LastEditedAt),
+		Image:        row.ImageUrl.String,
 		Body:         row.Body,
 	}
 }
