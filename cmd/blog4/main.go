@@ -177,5 +177,13 @@ func openEntryIndex(ctx context.Context, cfg *internal.Config) (*sql.DB, *entryi
 		return nil, nil, nil, err
 	}
 	client := entryrepo.NewClient(cfg.EntriesGitHubRepo, cfg.EntriesGitHubBranch, cfg.EntriesGitHubToken)
+	// Without them product links have no title or image, but the blog still works
+	products, err := client.ReadAmazonProducts(ctx)
+	if err == nil {
+		err = entryindex.AddAmazonProducts(ctx, indexDB, products)
+	}
+	if err != nil {
+		slog.Error("failed to load Amazon products", slog.Any("error", err))
+	}
 	return indexDB, entryindex.NewSyncer(indexDB, client, location(cfg)), client, nil
 }

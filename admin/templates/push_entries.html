@@ -8,7 +8,7 @@
 <main class="admin-container push-entries">
     <h1>GitHub への取り込み</h1>
     {{if .Configured}}
-    <p>DB の全記事を <a href="https://github.com/{{.Repo}}" target="_blank" rel="noopener">{{.Repo}}</a> に取り込みます。DB は変更しません。何度でも実行できますが、GitHub 側だけにある変更や記事はなくなります。</p>
+    <p>DB の全記事と Amazon の商品情報を <a href="https://github.com/{{.Repo}}" target="_blank" rel="noopener">{{.Repo}}</a> に取り込みます。DB は変更しません。何度でも実行できますが、GitHub 側だけにある変更や記事はなくなります。</p>
     <div class="push-actions">
         <button type="button" id="push-check" class="btn btn-secondary">1. 件数を確認する</button>
         <button type="button" id="push-run" class="btn btn-secondary" disabled>2. 取り込む</button>
@@ -32,9 +32,9 @@
         if (s.running) return s.dry_run ? '件数を確認しています…' : '取り込んでいます。この画面を閉じても続きます…';
         if (!s.finished) return '';
         if (s.error) return `失敗しました: ${s.error}`;
-        const total = `DB の記事は ${s.public + s.private} 件 (公開 ${s.public}、非公開 ${s.private}) です。`;
+        const total = `DB の記事は ${s.public + s.private} 件 (公開 ${s.public}、非公開 ${s.private})、Amazon の商品情報は ${s.products} 件です。`;
         if (s.written + s.deleted === 0) return `${total}\nGitHub の内容はすべて一致しています。`;
-        const changes = `書き込み ${s.written} 件、削除 ${s.deleted} 件`;
+        const changes = `書き込み ${s.written} ファイル、削除 ${s.deleted} ファイル`;
         return s.dry_run ? `${total}\n取り込むと、${changes}の変更になります。` : `${total}\n取り込みました (${changes})。\nコミット: ${s.commit}`;
     }
 

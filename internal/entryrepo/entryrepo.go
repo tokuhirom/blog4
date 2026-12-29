@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -58,6 +59,8 @@ type Result struct {
 	Commit  string
 	Written int
 	Deleted int
+	// AmazonProducts は一緒に保存した商品情報の件数。商品情報のファイルは Written に 1 件と数える。
+	AmazonProducts int
 }
 
 type object struct {
@@ -86,21 +89,29 @@ type treeDeletion struct {
 	SHA  *string `json:"sha"`
 }
 
-// PushAll は DB の全記事をブランチに反映する。DB は読むだけで変更しない。
+// PushAll は DB の全記事と Amazon の商品情報をブランチに反映する。DB は読むだけで変更しない。
 func (c *Client) PushAll(ctx context.Context, queries *admindb.Queries, dryRun bool) (Result, entryfile.Counts, error) {
 	files, counts, err := entryfile.Load(ctx, queries)
 	if err != nil {
 		return Result{}, entryfile.Counts{}, err
 	}
+	amazon, products, err := loadAmazonFile(ctx, queries)
+	if err != nil {
+		return Result{}, entryfile.Counts{}, err
+	}
+	if products > 0 {
+		files[amazonFile] = amazon
+	}
 	result, err := c.ReplaceEntries(ctx, files, dryRun)
+	result.AmazonProducts = products
 	return result, counts, err
 }
 
 // ReplaceEntries はブランチの記事ファイルを files と同じ内容にするコミットを 1 つ作る。
-// 記事以外のファイルには触らない。違いがなければコミットしない。
+// 記事のほかは、files にあるファイルだけを書き換える。違いがなければコミットしない。
 func (c *Client) ReplaceEntries(ctx context.Context, files entryfile.Files, dryRun bool) (Result, error) {
 	// 接続先の DB を間違えたときに、全記事を消すコミットを作らない
-	if len(files) == 0 {
+	if !slices.ContainsFunc(slices.Collect(maps.Keys(files)), isEntry) {
 		return Result{}, errors.New("there are no entries to push")
 	}
 	for name, content := range files {
@@ -120,7 +131,7 @@ func (c *Client) ReplaceEntries(ctx context.Context, files entryfile.Files, dryR
 	if err != nil {
 		return Result{}, err
 	}
-	current, err := c.entryBlobs(ctx, treeSHA)
+	current, err := c.blobs(ctx, treeSHA, func(name string) bool { return isEntry(name) || files[name] != nil })
 	if err != nil {
 		return Result{}, err
 	}
@@ -139,7 +150,7 @@ func (c *Client) ReplaceEntries(ctx context.Context, files entryfile.Files, dryR
 		treeSHA = tree.SHA
 	}
 	// ブランチを動かす前に、送った内容がそのまま保存されたことを確かめる
-	saved, err := c.entryBlobs(ctx, treeSHA)
+	saved, err := c.blobs(ctx, treeSHA, func(name string) bool { return isEntry(name) || files[name] != nil })
 	if err != nil {
 		return Result{}, err
 	}
@@ -191,8 +202,13 @@ func (c *Client) treeOf(ctx context.Context, commitSHA string) (string, error) {
 	return commit.Tree.SHA, nil
 }
 
-// entryBlobs は記事ファイルのパスと blob の ID を返す
-func (c *Client) entryBlobs(ctx context.Context, treeSHA string) (map[string]string, error) {
+func isEntry(name string) bool {
+	_, ok := entryfile.EntryPath(name)
+	return ok
+}
+
+// blobs は include が true を返すファイルのパスと blob の ID を返す
+func (c *Client) blobs(ctx context.Context, treeSHA string, include func(name string) bool) (map[string]string, error) {
 	var tree struct {
 		Tree      []treeEntry `json:"tree"`
 		Truncated bool        `json:"truncated"`
@@ -205,7 +221,7 @@ func (c *Client) entryBlobs(ctx context.Context, treeSHA string) (map[string]str
 	}
 	blobs := make(map[string]string)
 	for _, entry := range tree.Tree {
-		if _, ok := entryfile.EntryPath(entry.Path); ok && entry.Type == "blob" {
+		if entry.Type == "blob" && include(entry.Path) {
 			blobs[entry.Path] = entry.SHA
 		}
 	}

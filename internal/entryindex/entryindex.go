@@ -45,6 +45,25 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	return db, nil
 }
 
+// AddAmazonProducts は、まだない商品情報を加える。すでにあるものは、API から取り直した新しい情報かもしれないので変えない。
+func AddAmazonProducts(ctx context.Context, db *sql.DB, products []entryrepo.AmazonProduct) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, p := range products {
+		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO amazon_cache (asin, title, image_medium_url, link) VALUES (?, ?, ?, ?)",
+			p.ASIN, p.Title, p.ImageURL, p.Link); err != nil {
+			return fmt.Errorf("failed to insert Amazon product %s: %w", p.ASIN, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit transaction: %w", err)
+	}
+	return nil
+}
+
 // Source は記事リポジトリ。entryrepo.Client が実装する。
 type Source interface {
 	HeadCommit(ctx context.Context) (string, error)

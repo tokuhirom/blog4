@@ -153,6 +153,8 @@ blog4 export-entries DIR
 
 The GitHub page in the admin menu (`/admin/push-entries`) runs `push-entries` from the browser.
 
+`push-entries` also saves the Amazon product details in the database as `amazon_products.json`. The SQLite copy described below starts with them, so product links keep their title and image even without access to the Amazon API.
+
 `push-entries` needs these variables:
 
 - `ENTRIES_GITHUB_REPO`: `owner/name`. The command refuses to push to a public repository.
@@ -174,7 +176,7 @@ Set `ENTRIES_SOURCE=github`, along with all the variables above, and the reposit
 - Entries published by a commit get their `published_at`, OG image and WebSub notification just like those published on the admin pages.
 - Keep the SQLite file on a volume that survives restarts. Losing it loses edits that are not committed yet and logs everyone out. Everything else is loaded from the repository again.
 
-To switch, stop editing, run `push-entries` one last time, and restart with `ENTRIES_SOURCE=github`. To go back, make the database match the repository and restart with `ENTRIES_SOURCE=database`:
+To switch, stop editing, run `push-entries` one last time with this version, and restart with `ENTRIES_SOURCE=github`. To go back, make the database match the repository and restart with `ENTRIES_SOURCE=database`:
 
 ```bash
 # Entries that exist only in the database are deleted. -dry-run shows the counts without changing anything.

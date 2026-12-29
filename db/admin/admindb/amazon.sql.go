@@ -60,6 +60,47 @@ func (q *Queries) InsertAmazonProductDetail(ctx context.Context, arg InsertAmazo
 	return result.RowsAffected()
 }
 
+const listAmazonCache = `-- name: ListAmazonCache :many
+SELECT asin, title, image_medium_url, link
+FROM amazon_cache
+ORDER BY asin
+`
+
+type ListAmazonCacheRow struct {
+	Asin           string
+	Title          sql.NullString
+	ImageMediumUrl sql.NullString
+	Link           string
+}
+
+func (q *Queries) ListAmazonCache(ctx context.Context) ([]ListAmazonCacheRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAmazonCache)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAmazonCacheRow
+	for rows.Next() {
+		var i ListAmazonCacheRow
+		if err := rows.Scan(
+			&i.Asin,
+			&i.Title,
+			&i.ImageMediumUrl,
+			&i.Link,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCachedAsins = `-- name: ListCachedAsins :many
 SELECT asin
 FROM amazon_cache

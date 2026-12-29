@@ -138,6 +138,15 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.head = req.SHA
 		reply(map[string]any{})
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/contents/"):
+		assert.Equal(f.t, "main", r.URL.Query().Get("ref"))
+		content, ok := f.files()[strings.TrimPrefix(path, "/contents/")]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			reply(map[string]string{"message": "Not Found"})
+			return
+		}
+		_, _ = w.Write([]byte(content))
 	case strings.HasPrefix(path, "/contents/"):
 		f.changeFile(w, r, strings.TrimPrefix(path, "/contents/"))
 	default:
