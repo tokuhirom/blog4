@@ -2,7 +2,6 @@ package admin_test
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/json"
 	"io"
 	"mime/multipart"
@@ -20,6 +19,7 @@ import (
 
 	"github.com/tokuhirom/blog4/internal"
 	"github.com/tokuhirom/blog4/internal/admin"
+	"github.com/tokuhirom/blog4/internal/entryfile"
 	"github.com/tokuhirom/blog4/internal/testutil"
 )
 
@@ -27,7 +27,7 @@ import (
 type client struct {
 	t       *testing.T
 	handler http.Handler
-	db      *sql.DB
+	db      *testutil.DB
 	cookie  *http.Cookie
 }
 
@@ -95,21 +95,20 @@ func decode(t *testing.T, res *httptest.ResponseRecorder) admin.APIResponse {
 	return body
 }
 
-type storedEntry struct {
-	Title       string
-	Body        string
-	Visibility  string
-	PublishedAt sql.NullTime
-	UpdatedAt   time.Time
-}
-
-func (c *client) stored(path string) storedEntry {
+// stored returns the entry with its edits, committed or not.
+func (c *client) stored(path string) entryfile.PathEntry {
 	c.t.Helper()
-	var e storedEntry
-	err := c.db.QueryRow("SELECT title, body, visibility, published_at, updated_at FROM entry WHERE path = ?", path).
-		Scan(&e.Title, &e.Body, &e.Visibility, &e.PublishedAt, &e.UpdatedAt)
+	e, err := c.db.Store.FindEntry(c.t.Context(), path)
 	require.NoError(c.t, err)
 	return e
+}
+
+// token returns the version that a save of the entry must be based on.
+func (c *client) token(path string) string {
+	c.t.Helper()
+	e, err := c.db.Store.GetEntry(c.t.Context(), path)
+	require.NoError(c.t, err)
+	return e.Token
 }
 
 func (c *client) count(query string, args ...any) int {
@@ -142,7 +141,7 @@ func TestAdminRequiresLogin(t *testing.T) {
 		t.Helper()
 		res := c.sendJSON(method, target, map[string]string{
 			"title": "x", "body": "x", "visibility": "public",
-			"updated_at": before.UpdatedAt.Format(time.RFC3339Nano),
+			"updated_at": c.token("secret"),
 		})
 		if strings.HasPrefix(target, "/admin/api/") {
 			assert.Equal(t, http.StatusUnauthorized, res.Code)
@@ -173,8 +172,8 @@ func TestAdminRequiresLogin(t *testing.T) {
 		})
 	}
 
-	_, err := c.db.Exec("INSERT INTO admin_session (session_id, username, expires_at) VALUES ('expired', 'admin', ?)",
-		time.Now().Add(-48*time.Hour))
+	_, err := c.db.Exec("INSERT INTO admin_session (session_id, username, expires_at_ms) VALUES ('expired', 'admin', ?)",
+		time.Now().Add(-time.Minute).UnixMilli())
 	require.NoError(t, err)
 	for _, id := range []string{"unknown", "expired"} {
 		t.Run(id+" session", func(t *testing.T) {
@@ -259,9 +258,11 @@ func TestSaveIsRejectedWithoutChangingTheEntry(t *testing.T) {
 	c := newLoggedInClient(t, nil)
 	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "entry", Title: "Title", Body: "body"})
 	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "taken", Title: "Taken title", Body: "body"})
+	stale := c.token("entry")
+	res := c.sendJSON(http.MethodPut, entryURL("body", "entry"), admin.APIUpdateBodyRequest{Body: "edited elsewhere", UpdatedAt: stale})
+	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+	current := decode(t, res).UpdatedAt
 	before := c.stored("entry")
-	current := before.UpdatedAt.Format(time.RFC3339Nano)
-	stale := before.UpdatedAt.Add(-time.Minute).Format(time.RFC3339Nano)
 
 	tests := []struct {
 		name   string
@@ -292,12 +293,12 @@ func TestSaveIsRejectedWithoutChangingTheEntry(t *testing.T) {
 
 func TestUpdateVisibility(t *testing.T) {
 	c := newLoggedInClient(t, nil)
-	setAt := func(path, visibility string, updatedAt time.Time) *httptest.ResponseRecorder {
+	setAt := func(path, visibility, token string) *httptest.ResponseRecorder {
 		return c.sendJSON(http.MethodPut, entryURL("visibility", path),
-			admin.APIUpdateVisibilityRequest{Visibility: visibility, UpdatedAt: updatedAt.Format(time.RFC3339Nano)})
+			admin.APIUpdateVisibilityRequest{Visibility: visibility, UpdatedAt: token})
 	}
 	set := func(path, visibility string) *httptest.ResponseRecorder {
-		return setAt(path, visibility, c.stored(path).UpdatedAt)
+		return setAt(path, visibility, c.token(path))
 	}
 
 	t.Run("first publication sets published_at", func(t *testing.T) {
@@ -309,7 +310,7 @@ func TestUpdateVisibility(t *testing.T) {
 
 		got := c.stored("draft")
 		assert.Equal(t, "public", got.Visibility)
-		assert.True(t, got.PublishedAt.Valid)
+		assert.NotNil(t, got.PublishedAt)
 		page := c.get("/entry/draft")
 		assert.Equal(t, http.StatusOK, page.Code)
 		assert.Contains(t, page.Body.String(), "draft body")
@@ -332,12 +333,12 @@ func TestUpdateVisibility(t *testing.T) {
 		require.Equal(t, http.StatusOK, set("old", "public").Code)
 		got := c.stored("old")
 		assert.Equal(t, "public", got.Visibility)
-		assert.True(t, publishedAt.Equal(got.PublishedAt.Time), "published_at changed to %v", got.PublishedAt.Time)
+		assert.True(t, publishedAt.Equal(*got.PublishedAt), "published_at changed to %v", got.PublishedAt)
 	})
 
 	t.Run("invalid requests", func(t *testing.T) {
 		testutil.InsertEntry(t, c.db, testutil.Entry{Path: "kept", Title: "Kept", Body: "x"})
-		assert.Equal(t, http.StatusNotFound, setAt("missing", "public", time.Now()).Code)
+		assert.Equal(t, http.StatusNotFound, setAt("missing", "public", c.token("kept")).Code)
 		assert.Equal(t, http.StatusBadRequest, set("kept", "").Code)
 		assert.GreaterOrEqual(t, set("kept", "unlisted").Code, 400)
 		assert.Equal(t, "private", c.stored("kept").Visibility)
@@ -346,12 +347,8 @@ func TestUpdateVisibility(t *testing.T) {
 
 func TestDeleteEntry(t *testing.T) {
 	c := newLoggedInClient(t, nil)
-	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "gone", Title: "Gone", Body: "x"})
-	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "kept", Title: "Kept", Body: "x"})
-	_, err := c.db.Exec("INSERT INTO entry_link (src_path, dst_title) VALUES ('gone', 'Kept'), ('kept', 'Gone')")
-	require.NoError(t, err)
-	_, err = c.db.Exec("INSERT INTO entry_image (path, url) VALUES ('gone', 'https://example.com/a.png')")
-	require.NoError(t, err)
+	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "gone", Title: "Gone", Body: "[[Kept]]", Image: "https://example.com/a.png"})
+	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "kept", Title: "Kept", Body: "[[Gone]]"})
 
 	res := c.sendJSON(http.MethodDelete, entryURL("delete", "gone"), nil)
 	require.Equal(t, http.StatusOK, res.Code)
@@ -360,6 +357,7 @@ func TestDeleteEntry(t *testing.T) {
 	assert.Equal(t, 0, c.count("SELECT COUNT(*) FROM entry WHERE path = 'gone'"))
 	assert.Equal(t, 0, c.count("SELECT COUNT(*) FROM entry_link WHERE src_path = 'gone'"))
 	assert.Equal(t, 0, c.count("SELECT COUNT(*) FROM entry_image"))
+	assert.Empty(t, c.db.Repo.File("entries/gone.md"))
 	assert.Equal(t, 1, c.count("SELECT COUNT(*) FROM entry WHERE path = 'kept'"))
 
 	assert.Equal(t, http.StatusNotFound, c.sendJSON(http.MethodDelete, entryURL("delete", "gone"), nil).Code)
@@ -370,7 +368,7 @@ func TestCreateEntry(t *testing.T) {
 
 	assert.Equal(t, http.StatusBadRequest,
 		c.sendJSON(http.MethodPost, "/admin/api/entries/create", admin.APICreateEntryRequest{}).Code)
-	assert.Equal(t, 0, c.count("SELECT COUNT(*) FROM entry"))
+	assert.Equal(t, 0, c.count("SELECT COUNT(*) FROM draft"))
 
 	res := c.sendJSON(http.MethodPost, "/admin/api/entries/create", admin.APICreateEntryRequest{Title: "新しい記事"})
 	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
@@ -405,10 +403,8 @@ func TestShareTarget(t *testing.T) {
 func TestListEntries(t *testing.T) {
 	c := newLoggedInClient(t, nil)
 	now := time.Now().Truncate(time.Second)
-	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "older", Title: "Older", Body: "b", Public: true, UpdatedAt: now.Add(-2 * time.Hour)})
+	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "older", Title: "Older", Body: "b", Image: "https://example.com/a.png", Public: true, UpdatedAt: now.Add(-2 * time.Hour)})
 	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "newer", Title: "Newer", Body: "# Head\n[[Wiki]] text", UpdatedAt: now.Add(-time.Hour)})
-	_, err := c.db.Exec("INSERT INTO entry_image (path, url) VALUES ('older', 'https://example.com/a.png')")
-	require.NoError(t, err)
 
 	res := c.get("/admin/api/entries")
 	require.Equal(t, http.StatusOK, res.Code)
@@ -472,22 +468,4 @@ func TestUploadImage(t *testing.T) {
 	assert.Equal(t, strings.TrimPrefix(got["url"], "https://attachments.example.com"), strings.TrimPrefix(obj.path, "/attachments"))
 	assert.Equal(t, "image/png", obj.contentType)
 	assert.Contains(t, obj.body, "png data")
-}
-
-func TestPushEntriesPage(t *testing.T) {
-	c := newLoggedInClient(t, nil)
-	assert.Contains(t, c.get("/admin/push-entries").Body.String(), "ENTRIES_GITHUB_TOKEN")
-	assert.Equal(t, http.StatusNotFound, c.get("/admin/api/push-entries").Code)
-
-	c = newLoggedInClient(t, func(cfg *internal.Config) {
-		cfg.EntriesGitHubRepo = "owner/entries"
-		cfg.EntriesGitHubToken = "secret-token"
-	})
-	page := c.get("/admin/push-entries").Body.String()
-	assert.Contains(t, page, "owner/entries")
-	assert.NotContains(t, page, "secret-token")
-	assert.Equal(t, http.StatusOK, c.get("/admin/api/push-entries").Code)
-	c.cookie = nil
-	assert.Equal(t, http.StatusFound, c.get("/admin/push-entries").Code)
-	assert.Equal(t, http.StatusUnauthorized, c.sendJSON(http.MethodPost, "/admin/api/push-entries", map[string]bool{"dry_run": false}).Code)
 }

@@ -2,7 +2,6 @@ package ogimage
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"testing"
 	"time"
@@ -11,9 +10,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/tokuhirom/blog4/db/admin/admindb"
+	"github.com/tokuhirom/blog4/internal/entryfile"
 	"github.com/tokuhirom/blog4/internal/ogimage/mocks"
 )
+
+var publishedAt = time.Date(2026, 1, 27, 12, 0, 0, 0, time.UTC)
 
 func TestEnsureOGImage_ImageExists(t *testing.T) {
 	ctrl := gomock.NewController(t)
@@ -25,11 +26,8 @@ func TestEnsureOGImage_ImageExists(t *testing.T) {
 
 	// Mock: image already exists
 	mockStore.EXPECT().
-		GetEntryImageByPath(gomock.Any(), "2026/01/test").
-		Return(admindb.EntryImage{
-			Path: "2026/01/test",
-			Url:  sql.NullString{String: "https://example.com/og-images/test.png", Valid: true},
-		}, nil)
+		FindEntry(gomock.Any(), "2026/01/test").
+		Return(entryfile.PathEntry{Path: "2026/01/test", Entry: entryfile.Entry{Image: "https://example.com/og-images/test.png"}}, nil)
 
 	err := service.EnsureOGImage(context.Background(), "2026/01/test")
 	require.NoError(t, err)
@@ -44,24 +42,15 @@ func TestEnsureOGImage_GeneratesImage(t *testing.T) {
 	generator := NewGenerator(Config{S3Client: mockS3, S3BaseURL: "https://example.com"})
 	service := NewService(generator, mockStore)
 
-	// Mock: no image exists
-	mockStore.EXPECT().
-		GetEntryImageByPath(gomock.Any(), "2026/01/test").
-		Return(admindb.EntryImage{}, sql.ErrNoRows)
-
 	// Mock: get entry info
 	mockStore.EXPECT().
-		AdminGetEntryByPath(gomock.Any(), "2026/01/test").
-		Return(admindb.AdminGetEntryByPathRow{
-			Path:        "2026/01/test",
-			Title:       "Test Entry",
-			PublishedAt: sql.NullTime{Time: time.Date(2026, 1, 27, 12, 0, 0, 0, time.UTC), Valid: true},
-		}, nil)
+		FindEntry(gomock.Any(), "2026/01/test").
+		Return(entryfile.PathEntry{Path: "2026/01/test", Entry: entryfile.Entry{Title: "Test Entry", PublishedAt: &publishedAt}}, nil)
 
 	// Mock: insert entry image
 	mockStore.EXPECT().
-		InsertEntryImage(gomock.Any(), gomock.Any()).
-		Return(int64(1), nil)
+		SetEntryImage(gomock.Any(), "2026/01/test", gomock.Any()).
+		Return(nil)
 
 	err := service.EnsureOGImage(context.Background(), "2026/01/test")
 	require.NoError(t, err)
@@ -79,15 +68,10 @@ func TestEnsureOGImage_EntryNotFound(t *testing.T) {
 	generator := NewGenerator(Config{S3Client: &mockS3Uploader{}, S3BaseURL: "https://example.com"})
 	service := NewService(generator, mockStore)
 
-	// Mock: no image exists
-	mockStore.EXPECT().
-		GetEntryImageByPath(gomock.Any(), "2026/01/nonexistent").
-		Return(admindb.EntryImage{}, sql.ErrNoRows)
-
 	// Mock: entry not found
 	mockStore.EXPECT().
-		AdminGetEntryByPath(gomock.Any(), "2026/01/nonexistent").
-		Return(admindb.AdminGetEntryByPathRow{}, sql.ErrNoRows)
+		FindEntry(gomock.Any(), "2026/01/nonexistent").
+		Return(entryfile.PathEntry{}, errors.New("not found"))
 
 	err := service.EnsureOGImage(context.Background(), "2026/01/nonexistent")
 	require.Error(t, err)
@@ -103,26 +87,17 @@ func TestEnsureOGImage_InsertError(t *testing.T) {
 	generator := NewGenerator(Config{S3Client: mockS3, S3BaseURL: "https://example.com"})
 	service := NewService(generator, mockStore)
 
-	// Mock: no image exists
-	mockStore.EXPECT().
-		GetEntryImageByPath(gomock.Any(), "2026/01/test").
-		Return(admindb.EntryImage{}, sql.ErrNoRows)
-
 	// Mock: get entry info
 	mockStore.EXPECT().
-		AdminGetEntryByPath(gomock.Any(), "2026/01/test").
-		Return(admindb.AdminGetEntryByPathRow{
-			Path:        "2026/01/test",
-			Title:       "Test Entry",
-			PublishedAt: sql.NullTime{Time: time.Date(2026, 1, 27, 12, 0, 0, 0, time.UTC), Valid: true},
-		}, nil)
+		FindEntry(gomock.Any(), "2026/01/test").
+		Return(entryfile.PathEntry{Path: "2026/01/test", Entry: entryfile.Entry{Title: "Test Entry", PublishedAt: &publishedAt}}, nil)
 
 	// Mock: insert fails
 	mockStore.EXPECT().
-		InsertEntryImage(gomock.Any(), gomock.Any()).
-		Return(int64(0), errors.New("database error"))
+		SetEntryImage(gomock.Any(), "2026/01/test", gomock.Any()).
+		Return(errors.New("database error"))
 
 	err := service.EnsureOGImage(context.Background(), "2026/01/test")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to insert entry image")
+	assert.Contains(t, err.Error(), "failed to set entry image")
 }

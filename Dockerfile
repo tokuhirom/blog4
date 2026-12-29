@@ -18,8 +18,6 @@ COPY public /app/public
 COPY admin /app/admin
 RUN apt-get update && apt-get install -y \
     tzdata \
-    mariadb-client \
-    openssl \
     ca-certificates \
     fonts-noto-cjk \
     fonts-ipafont-gothic \

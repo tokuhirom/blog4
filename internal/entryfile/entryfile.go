@@ -41,6 +41,15 @@ type Entry struct {
 	Body  string `yaml:"-"`
 }
 
+// PathEntry は記事と、そのパス
+type PathEntry struct {
+	Path string
+	Entry
+}
+
+// Files は記事ファイルの内容。キーは記事リポジトリのルートから見たパス。
+type Files map[string][]byte
+
 // Equal は 2 つの記事が同じ内容かを返す。日時は時刻として比べる。
 func (e Entry) Equal(other Entry) bool {
 	return e.Title == other.Title &&

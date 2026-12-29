@@ -12,7 +12,6 @@ docker-compose up
 # The services are available at:
 # - Admin Interface: http://localhost:8181/admin/entries/search
 # - Backend API: http://localhost:8181
-# - MariaDB: localhost:3306
 # - LocalStack (S3): http://localhost:4566
 ```
 
@@ -38,10 +37,6 @@ docker-compose logs -f [service-name]
 
 # Build production Docker image
 make docker-build
-
-# Access MariaDB console
-make db       # as blog4user
-make db-root  # as root
 ```
 
 ### Port Numbers
@@ -51,7 +46,6 @@ When running with Docker Compose, the following ports are exposed:
 | Service | Port | Description |
 |---------|------|-------------|
 | Backend | 8181 | Go API server with admin interface |
-| MariaDB | 3306 | Database |
 | LocalStack | 4566 | S3-compatible storage (LocalStack) |
 
 
@@ -61,12 +55,17 @@ When running with Docker Compose, the following ports are exposed:
 blog4/
 ├── cmd/
 │   └── blog4/       # Main application entry point
-├── db/               # Database schemas and queries
-│   ├── admin/       # Admin database (write operations)
-│   └── public/      # Public database (read operations)
+├── db/               # SQL queries and the code generated from them
+│   ├── admin/       # Queries for the admin side
+│   └── public/      # Queries for public pages
+├── dev/repo/         # Sample entries for local development
 ├── internal/
 │   ├── admin/       # Admin handlers and routes (Preact-based)
 │   ├── public/      # Public handlers
+│   ├── entryfile/   # Entry file format
+│   ├── entryrepo/   # Reading and committing entries on GitHub
+│   ├── entryindex/  # SQLite copy of the entries, and its schema
+│   ├── entrystore/  # Drafts, automatic commits and sessions
 │   └── middleware/  # HTTP middleware
 ├── admin/
 │   ├── templates/   # HTML templates for admin interface
@@ -137,52 +136,24 @@ go test -race ./...
 
 For AI-assisted development with Claude Code, refer to [CLAUDE.md](./CLAUDE.md) for specific workflow instructions.
 
-## Copying entries to GitHub
+## Where entries are stored
 
-Entries are moving from the database to files in a private repository, [tokuhirom/blog4-entries](https://github.com/tokuhirom/blog4-entries). Until the switch, the database stays the source of truth and these commands only read it. They use the same `DATABASE_*` variables as the server.
+Entries are Markdown files in a private repository, [tokuhirom/blog4-entries](https://github.com/tokuhirom/blog4-entries). The server keeps a copy in a SQLite file, which serves the pages and holds edits until they are committed.
 
-```bash
-# Make the repository match the database, in one commit. Run it as often as you like.
-# Edits made only in the repository are overwritten. -dry-run shows the counts without committing.
-blog4 push-entries -dry-run
-blog4 push-entries
-
-# Write the same files to a local directory instead
-blog4 export-entries DIR
-```
-
-The GitHub page in the admin menu (`/admin/push-entries`) runs `push-entries` from the browser.
-
-`push-entries` also saves the Amazon product details in the database as `amazon_products.json`. The SQLite copy described below starts with them, so product links keep their title and image even without access to the Amazon API.
-
-`push-entries` needs these variables:
-
-- `ENTRIES_GITHUB_REPO`: `owner/name`. The command refuses to push to a public repository.
+- `ENTRIES_GITHUB_REPO`: `owner/name`. The server refuses to write to a public repository.
 - `ENTRIES_GITHUB_TOKEN`: a fine-grained personal access token limited to that repository, with read and write access to Contents.
 - `ENTRIES_GITHUB_BRANCH`: defaults to `main`.
+- `ENTRIES_DB_PATH`: the SQLite file. Keep it on a volume that survives restarts. Losing it loses edits that are not committed yet and logs everyone out. Everything else is loaded from the repository again.
 
-### Showing the entries in the repository
+How it works:
 
-Set `ENTRIES_DB_PATH` to a file path, along with the variables above, and public pages show the entries in the repository instead of those in the database. The server keeps a copy in that SQLite file and checks the repository every minute. The copy can be deleted at any time; it is loaded again on the next start.
-
-The admin pages still edit the database, so an edit does not appear on public pages until `push-entries` runs. Use this to compare the two versions, not in production yet.
-
-### Editing the entries in the repository
-
-Set `ENTRIES_SOURCE=github`, along with all the variables above, and the repository becomes the source of the entries. MySQL is not used at all, and the daily backup does not run.
-
-- Edits are saved to the SQLite file at once, and committed a minute after the last edit, every five minutes while editing continues, when the edit page is closed, and when the visibility changes.
+- The server checks the repository every minute, so files changed on GitHub appear on the site too.
+- Edits on the admin pages are saved to the SQLite file at once, and committed a minute after the last edit, every five minutes while editing continues, when the edit page is closed, and when the visibility changes.
 - When an entry was also changed on GitHub, nothing is overwritten: the edit page asks which version to keep.
 - Entries published by a commit get their `published_at`, OG image and WebSub notification just like those published on the admin pages.
-- Keep the SQLite file on a volume that survives restarts. Losing it loses edits that are not committed yet and logs everyone out. Everything else is loaded from the repository again.
+- `amazon_products.json` in the repository holds Amazon product details, so product links keep their title and image even without access to the Amazon API.
 
-To switch, stop editing, run `push-entries` one last time with this version, and restart with `ENTRIES_SOURCE=github`. To go back, make the database match the repository and restart with `ENTRIES_SOURCE=database`:
-
-```bash
-# Entries that exist only in the database are deleted. -dry-run shows the counts without changing anything.
-blog4 restore-entries -dry-run
-blog4 restore-entries
-```
+For development, `ENTRIES_DIR` reads the entries from a local directory instead. Docker Compose uses the samples in `dev/repo`. Edits are kept in memory, so the files do not change and a restart resets them. It only works with `LOCAL_DEV=true`.
 
 ## Deployment
 

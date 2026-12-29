@@ -1,41 +1,15 @@
 services:
-  mariadb:
-    image: mariadb:10.11.19
-    container_name: blog4-mariadb
-    restart: unless-stopped
-    environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpassword}
-      MYSQL_DATABASE: ${MYSQL_DATABASE:-blog4}
-      MYSQL_USER: ${MYSQL_USER:-blog4user}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-blog4password}
-    ports:
-      - "3306:3306"
-    volumes:
-      - ./db/init:/docker-entrypoint-initdb.d
-    healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
-      start_period: 10s
-      interval: 10s
-      timeout: 5s
-      retries: 3
-
   backend:
     build:
       context: .
       dockerfile: Dockerfile.dev
     container_name: blog4-backend
     restart: unless-stopped
-    depends_on:
-      mariadb:
-        condition: service_healthy
     environment:
-      # Database configuration
-      DATABASE_USER: ${MYSQL_USER:-blog4user}
-      DATABASE_PASSWORD: ${MYSQL_PASSWORD:-blog4password}
-      DATABASE_HOST: mariadb
-      DATABASE_PORT: 3306
-      DATABASE_NAME: ${MYSQL_DATABASE:-blog4}
-      
+      # Sample entries. Edits are kept in memory, so a restart resets them.
+      ENTRIES_DIR: dev/repo
+      ENTRIES_DB_PATH: /tmp/entries.db
+
       # Application configuration
       BLOG_PORT: 8181
       LOCAL_DEV: true
@@ -48,7 +22,6 @@ services:
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-test}
       S3_REGION: ${S3_REGION:-us-east-1}
       S3_ATTACHMENTS_BUCKET_NAME: ${S3_ATTACHMENTS_BUCKET_NAME:-blog4-attachments}
-      S3_BACKUP_BUCKET_NAME: ${S3_BACKUP_BUCKET_NAME:-blog4-backup}
       S3_ENDPOINT: ${S3_ENDPOINT:-localstack:4566}
       S3_ATTACHMENTS_BASE_URL: ${S3_ATTACHMENTS_BASE_URL:-http://localhost:4566/blog4-attachments}
       
@@ -56,7 +29,6 @@ services:
       AMAZON_CREATORS_CREDENTIAL_ID: ${AMAZON_CREATORS_CREDENTIAL_ID:-}
       AMAZON_CREATORS_CREDENTIAL_SECRET: ${AMAZON_CREATORS_CREDENTIAL_SECRET:-}
       AMAZON_CREATORS_CREDENTIAL_VERSION: ${AMAZON_CREATORS_CREDENTIAL_VERSION:-3.3}
-      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
       WEBACCEL_GUARD: ${WEBACCEL_GUARD:-}
       HUB_URLS: ${HUB_URLS:-}
       TIMEZONE_OFFSET: ${TIMEZONE_OFFSET:-32400}
@@ -97,12 +69,10 @@ services:
       /bin/sh -c "
       sleep 5;
       aws --endpoint-url=http://localstack:4566 s3 mb s3://blog4-attachments || true;
-      aws --endpoint-url=http://localstack:4566 s3 mb s3://blog4-backup || true;
       aws --endpoint-url=http://localstack:4566 s3api put-bucket-acl --bucket blog4-attachments --acl public-read;
       echo 'Buckets created successfully';
       "
 
 volumes:
-  mariadb_data:
   go_modules:
   localstack_data:

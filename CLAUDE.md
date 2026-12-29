@@ -42,9 +42,10 @@ docker-compose up
 
 # Services and ports:
 # - Backend API: http://localhost:8181
-# - MariaDB: localhost:3306
 # - LocalStack (S3): http://localhost:4566
 ```
+
+The backend shows the sample entries in `dev/repo` (`ENTRIES_DIR`). Edits are kept in memory, so a restart resets them.
 
 ### LocalStack S3 Storage
 
@@ -53,7 +54,6 @@ The project uses LocalStack for S3-compatible storage in local development:
 - **Endpoint**: http://localhost:4566
 - **Buckets**:
   - `blog4-attachments` (public) - for uploaded images and files
-  - `blog4-backup` (private) - for database backups
 - **Credentials**: `test` / `test` (LocalStack defaults)
 
 ```bash
@@ -70,13 +70,13 @@ aws --endpoint-url=http://localhost:4566 s3 cp s3://blog4-attachments/attachment
 ## Build Commands
 
 ```bash
-# Generate SQLC code for admin database
+# Generate SQLC code for the admin side
 make sqlc-admin
 
-# Generate SQLC code for public database
+# Generate SQLC code for public pages
 make sqlc-public
 
-# Generate all code (both databases)
+# Generate all code (both)
 make gen
 
 # Build production Docker image
@@ -85,10 +85,6 @@ make docker-build
 # JavaScript linting and formatting
 make biome-check  # Check JavaScript files
 make biome-fix    # Fix JavaScript files
-
-# Database access
-make db       # Access MariaDB console as blog4user
-make db-root  # Access MariaDB console as root
 ```
 
 ## Architecture
@@ -97,12 +93,11 @@ make db-root  # Access MariaDB console as root
 1. **SQL** (`/db/*/queries/*.sql`) → Go code via SQLC
 2. **Templates** (`/admin/templates/*.html`) → Rendered by Go html/template
 
-### Database Structure
-- **MySQL/MariaDB** with two schemas:
-  - `admindb`: Admin operations (write)
-  - `publicdb`: Public queries (read)
-- Key tables: `entry`, `entry_image`, `visibility`
-- Uses n-gram parser for Japanese full-text search
+### Entry Storage
+- Entries are files in the private repository `tokuhirom/blog4-entries`, which is the source of truth. See "Where entries are stored" in README.md
+- The server keeps a copy in SQLite (`ENTRIES_DB_PATH`, schema in `/internal/entryindex/schema.sql`). Only drafts and sessions exist nowhere else
+- `/internal/entryfile` parses and formats entry files, `/internal/entryrepo` talks to GitHub, `/internal/entryindex` loads the copy, `/internal/entrystore` handles drafts and commits
+- `/db/admin` and `/db/public` hold the SQLC queries. Write query files in ASCII only: SQLC's SQLite parser breaks on multibyte characters
 
 ### Admin Interface
 Preact-based admin interface with server-side rendering and JSON APIs:
@@ -165,15 +160,14 @@ Preact-based admin interface with server-side rendering and JSON APIs:
 go test -run TestFunctionName ./path/to/package
 ```
 
-### Test Handlers Against a Real Database
-- `testutil.NewApp` (`/internal/testutil`) runs the real router on a fresh database with the schema in `/db/init/01-schema.sql`
-- These tests are skipped unless `TEST_DATABASE_DSN` is set. `docker-compose up -d mariadb && make test-db` runs them locally
-- CI runs them, and the e2e tests, on every PR
+### Test Handlers
+- `testutil.NewApp` (`/internal/testutil`) runs the real router on a temporary SQLite file and an in-memory entry repository (`/internal/entryrepo/memrepo`)
+- `go test ./...` runs everything without other services. CI also runs the e2e tests on every PR
 
 ## Environment Configuration
 
 Docker Compose handles all environment variables automatically. Key variables include:
-- `DATABASE_USER`, `DATABASE_PASSWORD`, `DATABASE_HOST`
+- `ENTRIES_GITHUB_REPO`, `ENTRIES_GITHUB_TOKEN`, `ENTRIES_DB_PATH` (`ENTRIES_DIR` in local development)
 - `S3_ATTACHMENTS_BUCKET_NAME`, `S3_ENDPOINT`
 - `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`
 - `AMAZON_CREATORS_CREDENTIAL_ID`, `AMAZON_CREATORS_CREDENTIAL_SECRET`, `AMAZON_CREATORS_CREDENTIAL_VERSION`
@@ -194,12 +188,11 @@ See `docker-compose.yml` for the complete list and default values.
 - Uses Docker with multi-stage build
 - `main` is published as `ghcr.io/tokuhirom/blog4` by `.github/workflows/publish-image.yml` and runs on a VPS
 - Health check endpoint: `/healthz`
-- Backup runs daily inside the server process (`/internal/backup.go`) and is stored in S3
+- There is no backup job: entries are in the `blog4-entries` repository
 
 ## Git Workflow Best Practices
 
 - after modify tsx or ts, run biome before the commit
-- use mockgen for db testing
 - before commit, run biome, go test.
 - after send pr, sleep a while, and check the ci state. if it's failed, resolve the issue and commit & push again.
 - **IMPORTANT**: Always run `goimports -local github.com/tokuhirom/blog4 -w` on all modified Go files before commit. The `-local` flag ensures imports are ordered correctly:

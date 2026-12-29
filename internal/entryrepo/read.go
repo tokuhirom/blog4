@@ -38,7 +38,7 @@ func (c *Client) ListEntries(ctx context.Context, commit string) (map[string]str
 	if err != nil {
 		return nil, err
 	}
-	return c.blobs(ctx, treeSHA, isEntry)
+	return c.entryBlobs(ctx, treeSHA)
 }
 
 // ReadEntries は blobs (パス → blob の ID) の内容を読む。内容は blob の ID と一致することを確かめてある。

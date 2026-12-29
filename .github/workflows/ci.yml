@@ -12,19 +12,6 @@ jobs:
   lint-and-test:
     runs-on: ubuntu-latest
 
-    services:
-      mysql:
-        image: mysql:26.7
-        ports:
-          - 3306:3306
-        env:
-          MYSQL_ROOT_PASSWORD: example
-        options: >-
-          --health-cmd="mysqladmin ping --silent"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=3
-
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -44,8 +31,6 @@ jobs:
           args: --timeout=5m
 
       - name: Run Go tests
-        env:
-          TEST_DATABASE_DSN: root:example@tcp(127.0.0.1:3306)/
         run: go test ./...
 
   biome-check:

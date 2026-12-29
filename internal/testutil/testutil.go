@@ -1,22 +1,21 @@
-// Package testutil provides helpers for tests that run the real router against a real database.
+// Package testutil provides helpers for tests that run the real router on an in-memory entry repository.
 package testutil
 
 import (
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"net/http"
-	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/go-sql-driver/mysql"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tokuhirom/blog4/internal"
+	"github.com/tokuhirom/blog4/internal/entryfile"
+	"github.com/tokuhirom/blog4/internal/entryindex"
+	"github.com/tokuhirom/blog4/internal/entryrepo/memrepo"
 	"github.com/tokuhirom/blog4/internal/entrystore"
 	"github.com/tokuhirom/blog4/internal/router"
 	"github.com/tokuhirom/blog4/internal/sobs"
@@ -25,90 +24,38 @@ import (
 const (
 	AdminUser     = "admin"
 	AdminPassword = "test-password"
-
-	dsnEnv = "TEST_DATABASE_DSN"
 )
+
+// DB is the application's SQLite database, along with the repository it is a copy of.
+type DB struct {
+	*sql.DB
+	Repo   *memrepo.Repo
+	Store  *entrystore.Git
+	syncer *entryindex.Syncer
+}
 
 func repoRoot() string {
 	_, file, _, _ := runtime.Caller(0)
 	return filepath.Join(filepath.Dir(file), "..", "..")
 }
 
-// ChdirToRepoRoot lets the test read templates and static files, whose paths are relative.
-func ChdirToRepoRoot(t *testing.T) {
-	t.Helper()
-	t.Chdir(repoRoot())
-}
-
-// NewDB creates an empty database with the production schema, and drops it when the test ends.
-//
-// The server is given by TEST_DATABASE_DSN, whose user must be allowed to create databases.
-// Without it the test is skipped, except in CI, where a skip would hide a broken setup.
-func NewDB(t *testing.T) *sql.DB {
-	t.Helper()
-
-	dsn := os.Getenv(dsnEnv)
-	if dsn == "" {
-		if os.Getenv("CI") != "" {
-			t.Fatalf("%s must be set in CI", dsnEnv)
-		}
-		t.Skipf("%s is not set (run `make test-db` to run the tests that need a database)", dsnEnv)
-	}
-
-	cfg, err := mysql.ParseDSN(dsn)
-	require.NoError(t, err)
-	// Same settings as cmd/blog4/main.go.
-	cfg.ParseTime = true
-	cfg.Loc = time.FixedZone("Asia/Tokyo", 9*60*60)
-
-	suffix := make([]byte, 8)
-	_, err = rand.Read(suffix)
-	require.NoError(t, err)
-	name := "blog4_test_" + hex.EncodeToString(suffix)
-
-	server, err := sql.Open("mysql", cfg.FormatDSN())
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = server.Close() })
-	_, err = server.Exec("CREATE DATABASE " + name)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		if _, err := server.Exec("DROP DATABASE " + name); err != nil {
-			t.Errorf("failed to drop %s: %v", name, err)
-		}
-	})
-
-	cfg.DBName = name
-	loadSchema(t, *cfg)
-
-	db, err := sql.Open("mysql", cfg.FormatDSN())
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = db.Close() })
-	return db
-}
-
-func loadSchema(t *testing.T, cfg mysql.Config) {
-	t.Helper()
-
-	schema, err := os.ReadFile(filepath.Join(repoRoot(), "db", "init", "01-schema.sql"))
-	require.NoError(t, err)
-
-	cfg.MultiStatements = true
-	db, err := sql.Open("mysql", cfg.FormatDSN())
-	require.NoError(t, err)
-	defer func() { _ = db.Close() }()
-	_, err = db.Exec(string(schema))
-	require.NoError(t, err)
-}
-
-// NewApp builds the application's router on a fresh database.
+// NewApp builds the application's router on an empty entry repository.
 // configure may be nil; it can change the config before the router is built.
 //
 // Templates and static files are read relative to the working directory,
 // so the test's working directory becomes the repository root.
-func NewApp(t *testing.T, configure func(*internal.Config)) (http.Handler, *sql.DB) {
+func NewApp(t *testing.T, configure func(*internal.Config)) (http.Handler, *DB) {
 	t.Helper()
 
-	db := NewDB(t)
+	sqlDB, err := entryindex.Open(t.Context(), filepath.Join(t.TempDir(), "entries.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	repo := memrepo.New(nil)
+	location := time.FixedZone("Asia/Tokyo", 9*60*60)
+	syncer := entryindex.NewSyncer(sqlDB, repo, location)
+	db := &DB{DB: sqlDB, Repo: repo, Store: entrystore.NewGit(sqlDB, syncer, repo, location), syncer: syncer}
+	require.NoError(t, syncer.Load(t.Context()))
+
 	t.Chdir(repoRoot())
 	gin.SetMode(gin.TestMode)
 
@@ -120,7 +67,6 @@ func NewApp(t *testing.T, configure func(*internal.Config)) (http.Handler, *sql.
 		S3SecretAccessKey:       "test",
 		S3Region:                "us-east-1",
 		S3AttachmentsBucketName: "attachments",
-		S3BackupBucketName:      "backup",
 		S3Endpoint:              "127.0.0.1:1", // nothing listens here
 		S3AttachmentsBaseUrl:    "https://attachments.example.com",
 		SiteBaseUrl:             "https://blog.example.com",
@@ -131,42 +77,54 @@ func NewApp(t *testing.T, configure func(*internal.Config)) (http.Handler, *sql.
 	}
 
 	sobsClient, err := sobs.NewSobsClient(cfg.S3AccessKeyId, cfg.S3SecretAccessKey, cfg.S3Region,
-		cfg.S3AttachmentsBucketName, cfg.S3BackupBucketName, cfg.S3Endpoint, !cfg.LocalDev)
+		cfg.S3AttachmentsBucketName, cfg.S3Endpoint, !cfg.LocalDev)
 	require.NoError(t, err)
 
-	handler, err := router.BuildRouter(cfg, entrystore.NewDatabase(db), db, sobsClient)
+	handler, err := router.BuildRouter(cfg, db.Store, db.DB, sobsClient)
 	require.NoError(t, err)
 	return handler, db
 }
 
-// Entry is a row to insert with InsertEntry. Zero values get usable defaults.
+// Entry is an entry to add with InsertEntry. Zero values get usable defaults.
 type Entry struct {
 	Path        string
 	Title       string
 	Body        string
+	Image       string
 	Public      bool
 	PublishedAt time.Time // defaults to an hour ago for public entries
 	UpdatedAt   time.Time // defaults to an hour ago
 }
 
-func InsertEntry(t *testing.T, db *sql.DB, e Entry) {
+// InsertEntry commits the entry to the repository and syncs it.
+func InsertEntry(t *testing.T, db *DB, e Entry) {
 	t.Helper()
 
 	hourAgo := time.Now().Add(-time.Hour).Truncate(time.Second)
 	if e.UpdatedAt.IsZero() {
 		e.UpdatedAt = hourAgo
 	}
-	visibility := "private"
+	entry := entryfile.Entry{
+		Title:        e.Title,
+		Body:         e.Body,
+		Image:        e.Image,
+		Visibility:   entryfile.VisibilityPrivate,
+		Format:       entryfile.FormatMarkdown,
+		LastEditedAt: &e.UpdatedAt,
+	}
 	if e.Public {
-		visibility = "public"
+		entry.Visibility = entryfile.VisibilityPublic
 		if e.PublishedAt.IsZero() {
 			e.PublishedAt = hourAgo
 		}
 	}
-	publishedAt := sql.NullTime{Time: e.PublishedAt, Valid: !e.PublishedAt.IsZero()}
-
-	_, err := db.Exec(`INSERT INTO entry (path, title, body, visibility, published_at, last_edited_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		e.Path, e.Title, e.Body, visibility, publishedAt, e.UpdatedAt, e.UpdatedAt)
+	if !e.PublishedAt.IsZero() {
+		entry.PublishedAt = &e.PublishedAt
+	}
+	content, err := entryfile.Marshal(entry)
 	require.NoError(t, err)
+	name, err := entryfile.FilePath(e.Path)
+	require.NoError(t, err)
+	db.Repo.Push(name, string(content))
+	require.NoError(t, db.syncer.Sync(t.Context()))
 }

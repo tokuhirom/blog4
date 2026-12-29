@@ -1,10 +1,10 @@
 version: "2"
 sql:
-  - engine: "mysql"
+  - engine: "sqlite"
     queries: "./queries/"
-    schema: "../init/01-schema.sql"
+    schema: "../../internal/entryindex/schema.sql"
     gen:
       go:
         package: "admindb"
         out: "admindb"
-        emit_interface: true
+        omit_unused_structs: true

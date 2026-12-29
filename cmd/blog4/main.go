@@ -17,8 +17,8 @@ import (
 	"github.com/tokuhirom/blog4/internal/admin"
 	"github.com/tokuhirom/blog4/internal/amazon"
 	"github.com/tokuhirom/blog4/internal/entryindex"
-	"github.com/tokuhirom/blog4/internal/entrylink"
 	"github.com/tokuhirom/blog4/internal/entryrepo"
+	"github.com/tokuhirom/blog4/internal/entryrepo/memrepo"
 	"github.com/tokuhirom/blog4/internal/entrystore"
 	"github.com/tokuhirom/blog4/internal/router"
 	"github.com/tokuhirom/blog4/internal/sobs"
@@ -26,13 +26,6 @@ import (
 )
 
 func main() {
-	if len(os.Args) > 1 {
-		if err := runCommand(os.Args[1], os.Args[2:]); err != nil {
-			slog.Error("command failed", slog.String("command", os.Args[1]), slog.Any("error", err))
-			os.Exit(1)
-		}
-		return
-	}
 	if err := DoMain(); err != nil {
 		slog.Error("failed to start server", slog.Any("error", err))
 		os.Exit(1)
@@ -48,27 +41,18 @@ func DoMain() error {
 
 	// Use SSL for S3 connections unless in local development mode
 	useSSL := !cfg.LocalDev
-	sobsClient, err := sobs.NewSobsClient(cfg.S3AccessKeyId, cfg.S3SecretAccessKey, cfg.S3Region, cfg.S3AttachmentsBucketName, cfg.S3BackupBucketName, cfg.S3Endpoint, useSSL)
+	sobsClient, err := sobs.NewSobsClient(cfg.S3AccessKeyId, cfg.S3SecretAccessKey, cfg.S3Region, cfg.S3AttachmentsBucketName, cfg.S3Endpoint, useSSL)
 	if err != nil {
 		return fmt.Errorf("failed to create SobsClient: %w", err)
 	}
 
 	ctx := context.Background()
-	var store entrystore.Store
-	var publicDB *sql.DB
-	switch cfg.EntriesSource {
-	case "database":
-		store, publicDB, err = setUpDatabase(ctx, &cfg, sobsClient)
-	case "github":
-		store, publicDB, err = setUpGitHub(ctx, &cfg, sobsClient)
-	default:
-		err = fmt.Errorf("unknown ENTRIES_SOURCE %q (use database or github)", cfg.EntriesSource)
-	}
+	store, db, err := setUpStore(ctx, &cfg, sobsClient)
 	if err != nil {
 		return err
 	}
 
-	r, err := router.BuildRouter(cfg, store, publicDB, sobsClient)
+	r, err := router.BuildRouter(cfg, store, db, sobsClient)
 	if err != nil {
 		return fmt.Errorf("failed to build router: %w", err)
 	}
@@ -97,52 +81,53 @@ func startAmazonWorker(cfg *internal.Config, sqlDB *sql.DB) {
 	go amazon.NewWorker(admindb.New(sqlDB), client).Run(context.Background())
 }
 
-// setUpDatabase uses MySQL as the source of the entries.
-func setUpDatabase(ctx context.Context, cfg *internal.Config, sobsClient *sobs.SobsClient) (entrystore.Store, *sql.DB, error) {
-	sqlDB, err := openDB(cfg)
-	if err != nil {
-		return nil, nil, err
-	}
-	publicDB := sqlDB
-	if cfg.EntriesDBPath != "" {
-		indexDB, syncer, _, err := openEntryIndex(ctx, cfg)
-		if err != nil {
-			return nil, nil, err
-		}
-		if err := syncer.Start(ctx); err != nil {
-			_ = indexDB.Close()
-			return nil, nil, err
-		}
-		publicDB = indexDB
-		startAmazonWorker(cfg, publicDB)
-	}
-
-	go func() {
-		slog.Info("Starting backup process")
-		internal.StartBackup(cfg, sobsClient)
-	}()
-	startAmazonWorker(cfg, sqlDB)
-	// entry_link を本文に合わせ直す。更新処理が抜けていた期間に保存された記事もここで直る
-	go func() {
-		updated, err := entrylink.NewUpdater(sqlDB).UpdateAll(ctx)
-		if err != nil {
-			slog.Error("failed to update entry links", slog.Int("updated", updated), slog.Any("error", err))
-			return
-		}
-		slog.Info("entry links are up to date", slog.Int("updated", updated))
-	}()
-	return entrystore.NewDatabase(sqlDB), publicDB, nil
+// repository is the source of the entries: entryrepo.Client, or memrepo.Repo in local development.
+type repository interface {
+	entryindex.Source
+	entrystore.Repository
+	ReadAmazonProducts(ctx context.Context) ([]entryrepo.AmazonProduct, error)
 }
 
-// setUpGitHub uses the entry repository as the source of the entries. MySQL is not needed.
-func setUpGitHub(ctx context.Context, cfg *internal.Config, sobsClient *sobs.SobsClient) (entrystore.Store, *sql.DB, error) {
-	indexDB, syncer, client, err := openEntryIndex(ctx, cfg)
+func openRepository(cfg *internal.Config) (repository, error) {
+	if cfg.EntriesDir != "" {
+		if !cfg.LocalDev {
+			return nil, errors.New("ENTRIES_DIR loses all edits on restart, so it is only for LOCAL_DEV")
+		}
+		return memrepo.Load(cfg.EntriesDir)
+	}
+	if cfg.EntriesGitHubRepo == "" || cfg.EntriesGitHubToken == "" {
+		return nil, errors.New("ENTRIES_GITHUB_REPO and ENTRIES_GITHUB_TOKEN are required")
+	}
+	return entryrepo.NewClient(cfg.EntriesGitHubRepo, cfg.EntriesGitHubBranch, cfg.EntriesGitHubToken), nil
+}
+
+// setUpStore loads the entry repository into SQLite and starts syncing the two.
+func setUpStore(ctx context.Context, cfg *internal.Config, sobsClient *sobs.SobsClient) (*entrystore.Git, *sql.DB, error) {
+	if cfg.EntriesDBPath == "" {
+		return nil, nil, errors.New("ENTRIES_DB_PATH is required")
+	}
+	repo, err := openRepository(cfg)
 	if err != nil {
 		return nil, nil, err
 	}
-	store := entrystore.NewGit(indexDB, syncer, client, location(cfg))
+	db, err := entryindex.Open(ctx, cfg.EntriesDBPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Without them product links have no title or image, but the blog still works
+	products, err := repo.ReadAmazonProducts(ctx)
+	if err == nil {
+		err = entryindex.AddAmazonProducts(ctx, db, products)
+	}
+	if err != nil {
+		slog.Error("failed to load Amazon products", slog.Any("error", err))
+	}
+
+	location := time.FixedZone("Asia/Tokyo", cfg.TimeZoneOffset)
+	syncer := entryindex.NewSyncer(db, repo, location)
+	store := entrystore.NewGit(db, syncer, repo, location)
 	if err := syncer.Load(ctx); err != nil {
-		_ = indexDB.Close()
+		_ = db.Close()
 		return nil, nil, err
 	}
 
@@ -159,31 +144,6 @@ func setUpGitHub(ctx context.Context, cfg *internal.Config, sobsClient *sobs.Sob
 		}
 	}
 	go store.Run(ctx)
-	startAmazonWorker(cfg, indexDB)
-	return store, indexDB, nil
-}
-
-func location(cfg *internal.Config) *time.Location {
-	return time.FixedZone("Asia/Tokyo", cfg.TimeZoneOffset)
-}
-
-// openEntryIndex opens the SQLite copy of the entry repository. The caller starts syncing it.
-func openEntryIndex(ctx context.Context, cfg *internal.Config) (*sql.DB, *entryindex.Syncer, *entryrepo.Client, error) {
-	if cfg.EntriesDBPath == "" || cfg.EntriesGitHubRepo == "" || cfg.EntriesGitHubToken == "" {
-		return nil, nil, nil, errors.New("ENTRIES_DB_PATH, ENTRIES_GITHUB_REPO and ENTRIES_GITHUB_TOKEN are required to show the entries on GitHub")
-	}
-	indexDB, err := entryindex.Open(ctx, cfg.EntriesDBPath)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	client := entryrepo.NewClient(cfg.EntriesGitHubRepo, cfg.EntriesGitHubBranch, cfg.EntriesGitHubToken)
-	// Without them product links have no title or image, but the blog still works
-	products, err := client.ReadAmazonProducts(ctx)
-	if err == nil {
-		err = entryindex.AddAmazonProducts(ctx, indexDB, products)
-	}
-	if err != nil {
-		slog.Error("failed to load Amazon products", slog.Any("error", err))
-	}
-	return indexDB, entryindex.NewSyncer(indexDB, client, location(cfg)), client, nil
+	startAmazonWorker(cfg, db)
+	return store, db, nil
 }

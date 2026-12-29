@@ -14,8 +14,6 @@ import (
 	"github.com/tokuhirom/blog4/internal"
 	"github.com/tokuhirom/blog4/internal/entrystore"
 	"github.com/tokuhirom/blog4/internal/markdown"
-
-	"github.com/tokuhirom/blog4/db/admin/admindb"
 )
 
 // APIUpdateTitleRequest is the JSON request body for updating entry title
@@ -122,27 +120,10 @@ func (h *AdminHandler) APIUpdateVisibility(c *gin.Context) {
 		return
 	}
 
-	updatedAt, published, err := h.store.UpdateVisibility(c.Request.Context(), path, req.Visibility, req.UpdatedAt)
+	updatedAt, err := h.store.UpdateVisibility(c.Request.Context(), path, req.Visibility, req.UpdatedAt)
 	if err != nil {
 		respondStoreError(c, "update visibility", path, err)
 		return
-	}
-	if published {
-		if h.ogImageService != nil {
-			go func() {
-				ctx := context.Background()
-				if err := h.ogImageService.EnsureOGImage(ctx, path); err != nil {
-					slog.Error("failed to ensure OG image",
-						slog.String("path", path), slog.Any("error", err))
-				}
-			}()
-		}
-
-		go func() {
-			if err := h.feedNotifier.Notify(context.Background()); err != nil {
-				slog.Error("failed to notify WebSub hubs", slog.String("path", path), slog.Any("error", err))
-			}
-		}()
 	}
 	c.JSON(http.StatusOK, APIResponse{OK: true, UpdatedAt: updatedAt, Message: "Visibility updated to " + req.Visibility})
 }
@@ -166,8 +147,7 @@ func (h *AdminHandler) APIDeleteEntry(c *gin.Context) {
 func (h *AdminHandler) APIRegenerateEntryImage(c *gin.Context) {
 	path := getEntryPath(c)
 
-	_, err := h.store.DeleteEntryImageByPath(c.Request.Context(), path)
-	if err != nil {
+	if err := h.store.ClearEntryImage(c.Request.Context(), path); err != nil {
 		slog.Error("failed to delete entry image", slog.String("path", path), slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, APIResponse{Error: "Failed to delete entry image"})
 		return
@@ -177,22 +157,10 @@ func (h *AdminHandler) APIRegenerateEntryImage(c *gin.Context) {
 		ctx := context.Background()
 		service := internal.NewEntryImageService(h.store)
 
-		entryRow, err := h.store.AdminGetEntryByPath(ctx, path)
+		entry, err := h.store.FindEntry(ctx, path)
 		if err != nil {
 			slog.Error("failed to get entry for image regeneration", slog.String("path", path), slog.Any("error", err))
 			return
-		}
-
-		entry := admindb.Entry{
-			Path:         entryRow.Path,
-			Title:        entryRow.Title,
-			Body:         entryRow.Body,
-			Visibility:   entryRow.Visibility,
-			Format:       entryRow.Format,
-			PublishedAt:  entryRow.PublishedAt,
-			LastEditedAt: entryRow.LastEditedAt,
-			CreatedAt:    entryRow.CreatedAt,
-			UpdatedAt:    entryRow.UpdatedAt,
 		}
 
 		err = service.ProcessEntry(ctx, entry)
@@ -266,8 +234,8 @@ func (h *AdminHandler) APIListEntries(c *gin.Context) {
 			Title:       e.Title,
 			Body:        e.Body,
 			BodyPreview: simplifyMarkdown(e.Body),
-			Visibility:  string(e.Visibility),
-			ImageURL:    e.ImageUrl.String,
+			Visibility:  e.Visibility,
+			ImageURL:    e.Image,
 		})
 	}
 
@@ -342,11 +310,7 @@ func (h *AdminHandler) APILogin(c *gin.Context) {
 	}
 	expires := time.Now().Add(sessionTimeout)
 
-	err = h.store.CreateSession(c.Request.Context(), admindb.CreateSessionParams{
-		SessionID: sessionID,
-		Username:  req.Username,
-		ExpiresAt: expires,
-	})
+	err = h.store.CreateSession(c.Request.Context(), sessionID, req.Username, expires)
 	if err != nil {
 		slog.Error("failed to create session", slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, APIResponse{Error: "Failed to create session"})

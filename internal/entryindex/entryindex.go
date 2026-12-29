@@ -103,28 +103,6 @@ func (s *Syncer) Load(ctx context.Context) error {
 	return nil
 }
 
-// Start は最初の取り込みを終えてから戻り、その後は ctx が終わるまで定期的に取り込む
-func (s *Syncer) Start(ctx context.Context) error {
-	if err := s.Load(ctx); err != nil {
-		return err
-	}
-	go func() {
-		ticker := time.NewTicker(SyncInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if err := s.Sync(ctx); err != nil {
-					slog.Error("failed to sync entries", slog.Any("error", err))
-				}
-			}
-		}
-	}()
-	return nil
-}
-
 func (s *Syncer) commit(ctx context.Context) (string, error) {
 	var commit string
 	err := s.db.QueryRowContext(ctx, "SELECT commit_sha FROM sync_state").Scan(&commit)

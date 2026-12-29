@@ -40,8 +40,8 @@ type GetEntryByPathRow struct {
 	Path         string
 	Title        string
 	Body         string
-	Visibility   EntryVisibility
-	Format       EntryFormat
+	Visibility   string
+	Format       string
 	PublishedAt  sql.NullTime
 	LastEditedAt sql.NullTime
 	CreatedAt    sql.NullTime
@@ -97,7 +97,7 @@ FROM entry dst_entry
 WHERE entry_link.src_path = ? AND dst_entry.visibility = 'public'
 `
 
-// 現在表示しているエントリがリンクしているページ
+// Entries that this entry links to
 func (q *Queries) GetRelatedEntries1(ctx context.Context, srcPath string) ([]Entry, error) {
 	rows, err := q.db.QueryContext(ctx, getRelatedEntries1, srcPath)
 	if err != nil {
@@ -138,7 +138,7 @@ FROM entry src_entry
 WHERE entry_link.dst_title = ? AND src_entry.visibility = 'public'
 `
 
-// 現在表示しているページにリンクしているページ
+// Entries that link to this entry
 func (q *Queries) GetRelatedEntries2(ctx context.Context, dstTitle string) ([]Entry, error) {
 	rows, err := q.db.QueryContext(ctx, getRelatedEntries2, dstTitle)
 	if err != nil {
@@ -183,7 +183,7 @@ WHERE entry_link.src_path IN (SELECT src_entry.title
     AND dst_entry.visibility = 'public'
 `
 
-// 現在表示しているページにリンクしているページのリンク先
+// Entries linked from the entries that link to this entry
 func (q *Queries) GetRelatedEntries3(ctx context.Context, dstTitle string) ([]Entry, error) {
 	rows, err := q.db.QueryContext(ctx, getRelatedEntries3, dstTitle)
 	if err != nil {
@@ -229,8 +229,8 @@ type ListAllPublicEntriesRow struct {
 	Path         string
 	Title        string
 	Body         string
-	Visibility   EntryVisibility
-	Format       EntryFormat
+	Visibility   string
+	Format       string
 	PublishedAt  sql.NullTime
 	LastEditedAt sql.NullTime
 	CreatedAt    sql.NullTime
@@ -282,16 +282,16 @@ LIMIT ? OFFSET ?
 `
 
 type SearchEntriesParams struct {
-	Limit  int32
-	Offset int32
+	Limit  int64
+	Offset int64
 }
 
 type SearchEntriesRow struct {
 	Path         string
 	Title        string
 	Body         string
-	Visibility   EntryVisibility
-	Format       EntryFormat
+	Visibility   string
+	Format       string
 	PublishedAt  sql.NullTime
 	LastEditedAt sql.NullTime
 	CreatedAt    sql.NullTime

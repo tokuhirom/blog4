@@ -10,19 +10,6 @@ import (
 	"database/sql"
 )
 
-const countAmazonCacheByAsin = `-- name: CountAmazonCacheByAsin :one
-SELECT count(1)
-FROM amazon_cache
-WHERE asin = ?
-`
-
-func (q *Queries) CountAmazonCacheByAsin(ctx context.Context, asin string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countAmazonCacheByAsin, asin)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const getAmazonImageUrlByAsin = `-- name: GetAmazonImageUrlByAsin :one
 SELECT image_medium_url
 FROM amazon_cache
@@ -58,47 +45,6 @@ func (q *Queries) InsertAmazonProductDetail(ctx context.Context, arg InsertAmazo
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const listAmazonCache = `-- name: ListAmazonCache :many
-SELECT asin, title, image_medium_url, link
-FROM amazon_cache
-ORDER BY asin
-`
-
-type ListAmazonCacheRow struct {
-	Asin           string
-	Title          sql.NullString
-	ImageMediumUrl sql.NullString
-	Link           string
-}
-
-func (q *Queries) ListAmazonCache(ctx context.Context) ([]ListAmazonCacheRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAmazonCache)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListAmazonCacheRow
-	for rows.Next() {
-		var i ListAmazonCacheRow
-		if err := rows.Scan(
-			&i.Asin,
-			&i.Title,
-			&i.ImageMediumUrl,
-			&i.Link,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listCachedAsins = `-- name: ListCachedAsins :many

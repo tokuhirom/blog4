@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 // クライアント検索 (search.js) が /search-index.json を読み、ブラウザ側で
-// 絞り込むことを検証する。MySQL FULLTEXT / MATCH AGAINST から移行した代替実装の確認。
+// 絞り込むことを検証する。
 
 test('public search: initial query from URL renders matching entry', async ({ page }) => {
     await page.goto('/search?q=Docker');

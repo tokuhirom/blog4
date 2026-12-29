@@ -13,7 +13,7 @@ import (
 	context "context"
 	reflect "reflect"
 
-	admindb "github.com/tokuhirom/blog4/db/admin/admindb"
+	entryfile "github.com/tokuhirom/blog4/internal/entryfile"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -41,47 +41,31 @@ func (m *MockEntryImageStore) EXPECT() *MockEntryImageStoreMockRecorder {
 	return m.recorder
 }
 
-// AdminGetEntryByPath mocks base method.
-func (m *MockEntryImageStore) AdminGetEntryByPath(ctx context.Context, path string) (admindb.AdminGetEntryByPathRow, error) {
+// FindEntry mocks base method.
+func (m *MockEntryImageStore) FindEntry(ctx context.Context, path string) (entryfile.PathEntry, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AdminGetEntryByPath", ctx, path)
-	ret0, _ := ret[0].(admindb.AdminGetEntryByPathRow)
+	ret := m.ctrl.Call(m, "FindEntry", ctx, path)
+	ret0, _ := ret[0].(entryfile.PathEntry)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// AdminGetEntryByPath indicates an expected call of AdminGetEntryByPath.
-func (mr *MockEntryImageStoreMockRecorder) AdminGetEntryByPath(ctx, path any) *gomock.Call {
+// FindEntry indicates an expected call of FindEntry.
+func (mr *MockEntryImageStoreMockRecorder) FindEntry(ctx, path any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdminGetEntryByPath", reflect.TypeOf((*MockEntryImageStore)(nil).AdminGetEntryByPath), ctx, path)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindEntry", reflect.TypeOf((*MockEntryImageStore)(nil).FindEntry), ctx, path)
 }
 
-// GetEntryImageByPath mocks base method.
-func (m *MockEntryImageStore) GetEntryImageByPath(ctx context.Context, path string) (admindb.EntryImage, error) {
+// SetEntryImage mocks base method.
+func (m *MockEntryImageStore) SetEntryImage(ctx context.Context, path, url string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetEntryImageByPath", ctx, path)
-	ret0, _ := ret[0].(admindb.EntryImage)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
+	ret := m.ctrl.Call(m, "SetEntryImage", ctx, path, url)
+	ret0, _ := ret[0].(error)
+	return ret0
 }
 
-// GetEntryImageByPath indicates an expected call of GetEntryImageByPath.
-func (mr *MockEntryImageStoreMockRecorder) GetEntryImageByPath(ctx, path any) *gomock.Call {
+// SetEntryImage indicates an expected call of SetEntryImage.
+func (mr *MockEntryImageStoreMockRecorder) SetEntryImage(ctx, path, url any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetEntryImageByPath", reflect.TypeOf((*MockEntryImageStore)(nil).GetEntryImageByPath), ctx, path)
-}
-
-// InsertEntryImage mocks base method.
-func (m *MockEntryImageStore) InsertEntryImage(ctx context.Context, arg admindb.InsertEntryImageParams) (int64, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "InsertEntryImage", ctx, arg)
-	ret0, _ := ret[0].(int64)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// InsertEntryImage indicates an expected call of InsertEntryImage.
-func (mr *MockEntryImageStoreMockRecorder) InsertEntryImage(ctx, arg any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertEntryImage", reflect.TypeOf((*MockEntryImageStore)(nil).InsertEntryImage), ctx, arg)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetEntryImage", reflect.TypeOf((*MockEntryImageStore)(nil).SetEntryImage), ctx, path, url)
 }

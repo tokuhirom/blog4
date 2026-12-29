@@ -2,13 +2,12 @@ package internal
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"log/slog"
 	"regexp"
 	"strings"
 
-	"github.com/tokuhirom/blog4/db/admin/admindb"
+	"github.com/tokuhirom/blog4/internal/entryfile"
 )
 
 type EntryImageService struct {
@@ -21,11 +20,7 @@ func NewEntryImageService(store EntryImageStore) *EntryImageService {
 	}
 }
 
-func (w *EntryImageService) GetEntryImageNotProcessedEntries(ctx context.Context) ([]admindb.Entry, error) {
-	return w.store.GetEntryImageNotProcessedEntries(ctx)
-}
-
-func (w *EntryImageService) ProcessEntry(ctx context.Context, entry admindb.Entry) error {
+func (w *EntryImageService) ProcessEntry(ctx context.Context, entry entryfile.PathEntry) error {
 	slog.Info("Processing entry", slog.String("path", entry.Path), slog.String("title", entry.Title))
 
 	image, err := w.getImageFromEntry(ctx, entry)
@@ -43,18 +38,14 @@ func (w *EntryImageService) ProcessEntry(ctx context.Context, entry admindb.Entr
 		}
 	} else {
 		slog.Info("image is available", slog.String("path", entry.Path), slog.String("title", entry.Title), slog.String("image", *image))
-		_, err := w.store.InsertEntryImage(ctx, admindb.InsertEntryImageParams{
-			Path: entry.Path,
-			Url:  sql.NullString{String: *image, Valid: true},
-		})
-		if err != nil {
-			return fmt.Errorf("failed to insert entry image for path %s: %w", entry.Path, err)
+		if err := w.store.SetEntryImage(ctx, entry.Path, *image); err != nil {
+			return fmt.Errorf("failed to set entry image for path %s: %w", entry.Path, err)
 		}
 		return nil
 	}
 }
 
-func (w *EntryImageService) getImageFromEntry(ctx context.Context, entry admindb.Entry) (*string, error) {
+func (w *EntryImageService) getImageFromEntry(ctx context.Context, entry entryfile.PathEntry) (*string, error) {
 	// extract image url from entry body.
 
 	// image pattern is following:

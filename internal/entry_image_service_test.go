@@ -10,120 +10,91 @@ import (
 
 	"github.com/tokuhirom/blog4/internal/mocks"
 
-	"github.com/tokuhirom/blog4/db/admin/admindb"
+	"github.com/tokuhirom/blog4/internal/entryfile"
 )
-
-func TestEntryImageService_GetEntryImageNotProcessedEntries(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-
-	mockStore := mocks.NewMockEntryImageStore(ctrl)
-	service := NewEntryImageService(mockStore)
-
-	ctx := context.Background()
-	expectedEntries := []admindb.Entry{
-		{Path: "/test1", Title: "Test 1", Body: "Body 1"},
-		{Path: "/test2", Title: "Test 2", Body: "Body 2"},
-	}
-
-	mockStore.EXPECT().
-		GetEntryImageNotProcessedEntries(ctx).
-		Return(expectedEntries, nil)
-
-	entries, err := service.GetEntryImageNotProcessedEntries(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if len(entries) != len(expectedEntries) {
-		t.Fatalf("expected %d entries, got %d", len(expectedEntries), len(entries))
-	}
-}
 
 func TestEntryImageService_ProcessEntry(t *testing.T) {
 	tests := []struct {
 		name          string
-		entry         admindb.Entry
+		entry         entryfile.PathEntry
 		setupMocks    func(*mocks.MockEntryImageStore)
 		expectedError bool
 	}{
 		{
 			name: "successful processing with basic image",
-			entry: admindb.Entry{
-				Path:  "/test",
-				Title: "Test Entry",
-				Body:  "Some text ![Image](https://example.com/image.jpg) more text",
+			entry: entryfile.PathEntry{
+				Path: "/test",
+				Entry: entryfile.Entry{
+					Title: "Test Entry",
+					Body:  "Some text ![Image](https://example.com/image.jpg) more text",
+				},
 			},
 			setupMocks: func(mockStore *mocks.MockEntryImageStore) {
 				mockStore.EXPECT().
-					InsertEntryImage(gomock.Any(), admindb.InsertEntryImageParams{
-						Path: "/test",
-						Url:  sql.NullString{String: "https://example.com/image.jpg", Valid: true},
-					}).
-					Return(int64(1), nil)
+					SetEntryImage(gomock.Any(), "/test", "https://example.com/image.jpg").
+					Return(nil)
 			},
 			expectedError: false,
 		},
 		{
 			name: "successful processing with image tag",
-			entry: admindb.Entry{
-				Path:  "/test",
-				Title: "Test Entry",
-				Body:  `<img src="https://blog-attachments.64p.org/image.png" style="width:100%">`,
+			entry: entryfile.PathEntry{
+				Path: "/test",
+				Entry: entryfile.Entry{
+					Title: "Test Entry",
+					Body:  `<img src="https://blog-attachments.64p.org/image.png" style="width:100%">`,
+				},
 			},
 			setupMocks: func(mockStore *mocks.MockEntryImageStore) {
 				mockStore.EXPECT().
-					InsertEntryImage(gomock.Any(), admindb.InsertEntryImageParams{
-						Path: "/test",
-						Url:  sql.NullString{String: "https://blog-attachments.64p.org/image", Valid: true},
-					}).
-					Return(int64(1), nil)
+					SetEntryImage(gomock.Any(), "/test", "https://blog-attachments.64p.org/image").
+					Return(nil)
 			},
 			expectedError: false,
 		},
 		{
 			name: "successful processing with gyazo image",
-			entry: admindb.Entry{
-				Path:  "/test",
-				Title: "Test Entry",
-				Body:  "[![Image from Gyazo](https://i.gyazo.com/abc123.jpg)](https://gyazo.com/abc123)",
+			entry: entryfile.PathEntry{
+				Path: "/test",
+				Entry: entryfile.Entry{
+					Title: "Test Entry",
+					Body:  "[![Image from Gyazo](https://i.gyazo.com/abc123.jpg)](https://gyazo.com/abc123)",
+				},
 			},
 			setupMocks: func(mockStore *mocks.MockEntryImageStore) {
 				mockStore.EXPECT().
-					InsertEntryImage(gomock.Any(), admindb.InsertEntryImageParams{
-						Path: "/test",
-						Url:  sql.NullString{String: "https://i.gyazo.com/abc123.jpg", Valid: true},
-					}).
-					Return(int64(1), nil)
+					SetEntryImage(gomock.Any(), "/test", "https://i.gyazo.com/abc123.jpg").
+					Return(nil)
 			},
 			expectedError: false,
 		},
 		{
 			name: "successful processing with ASIN",
-			entry: admindb.Entry{
-				Path:  "/test",
-				Title: "Test Entry",
-				Body:  "Check this product [asin:B00EXAMPLE:detail]",
+			entry: entryfile.PathEntry{
+				Path: "/test",
+				Entry: entryfile.Entry{
+					Title: "Test Entry",
+					Body:  "Check this product [asin:B00EXAMPLE:detail]",
+				},
 			},
 			setupMocks: func(mockStore *mocks.MockEntryImageStore) {
 				mockStore.EXPECT().
 					GetAmazonImageUrlByAsin(gomock.Any(), "B00EXAMPLE").
 					Return(sql.NullString{String: "https://amazon.com/image.jpg", Valid: true}, nil)
 				mockStore.EXPECT().
-					InsertEntryImage(gomock.Any(), admindb.InsertEntryImageParams{
-						Path: "/test",
-						Url:  sql.NullString{String: "https://amazon.com/image.jpg", Valid: true},
-					}).
-					Return(int64(1), nil)
+					SetEntryImage(gomock.Any(), "/test", "https://amazon.com/image.jpg").
+					Return(nil)
 			},
 			expectedError: false,
 		},
 		{
 			name: "ASIN lookup fails",
-			entry: admindb.Entry{
-				Path:  "/test",
-				Title: "Test Entry",
-				Body:  "Product [asin:B00EXAMPLE:detail] is great",
+			entry: entryfile.PathEntry{
+				Path: "/test",
+				Entry: entryfile.Entry{
+					Title: "Test Entry",
+					Body:  "Product [asin:B00EXAMPLE:detail] is great",
+				},
 			},
 			setupMocks: func(mockStore *mocks.MockEntryImageStore) {
 				mockStore.EXPECT().
@@ -134,25 +105,29 @@ func TestEntryImageService_ProcessEntry(t *testing.T) {
 		},
 		{
 			name: "no image found without ASIN",
-			entry: admindb.Entry{
-				Path:  "/test",
-				Title: "Test Entry",
-				Body:  "Just plain text without any images",
+			entry: entryfile.PathEntry{
+				Path: "/test",
+				Entry: entryfile.Entry{
+					Title: "Test Entry",
+					Body:  "Just plain text without any images",
+				},
 			},
 			setupMocks:    func(mockStore *mocks.MockEntryImageStore) {},
 			expectedError: false,
 		},
 		{
 			name: "insert error",
-			entry: admindb.Entry{
-				Path:  "/test",
-				Title: "Test Entry",
-				Body:  "![Image](https://example.com/image.jpg)",
+			entry: entryfile.PathEntry{
+				Path: "/test",
+				Entry: entryfile.Entry{
+					Title: "Test Entry",
+					Body:  "![Image](https://example.com/image.jpg)",
+				},
 			},
 			setupMocks: func(mockStore *mocks.MockEntryImageStore) {
 				mockStore.EXPECT().
-					InsertEntryImage(gomock.Any(), gomock.Any()).
-					Return(int64(0), errors.New("database error"))
+					SetEntryImage(gomock.Any(), gomock.Any(), gomock.Any()).
+					Return(errors.New("database error"))
 			},
 			expectedError: true,
 		},
@@ -185,15 +160,17 @@ func TestEntryImageService_ProcessEntry(t *testing.T) {
 func TestEntryImageService_getImageFromEntry(t *testing.T) {
 	tests := []struct {
 		name       string
-		entry      admindb.Entry
+		entry      entryfile.PathEntry
 		setupMocks func(*mocks.MockEntryImageStore)
 		wantImage  *string
 		wantError  bool
 	}{
 		{
 			name: "extract image tag",
-			entry: admindb.Entry{
-				Body: `<img src="https://example.com/image.jpg" alt="test">`,
+			entry: entryfile.PathEntry{
+				Entry: entryfile.Entry{
+					Body: `<img src="https://example.com/image.jpg" alt="test">`,
+				},
 			},
 			setupMocks: func(mockStore *mocks.MockEntryImageStore) {},
 			wantImage:  stringPtr("https://example.com/image"),
@@ -201,8 +178,10 @@ func TestEntryImageService_getImageFromEntry(t *testing.T) {
 		},
 		{
 			name: "extract basic markdown image",
-			entry: admindb.Entry{
-				Body: "![Alt text](https://example.com/image.png)",
+			entry: entryfile.PathEntry{
+				Entry: entryfile.Entry{
+					Body: "![Alt text](https://example.com/image.png)",
+				},
 			},
 			setupMocks: func(mockStore *mocks.MockEntryImageStore) {},
 			wantImage:  stringPtr("https://example.com/image.png"),
@@ -210,8 +189,10 @@ func TestEntryImageService_getImageFromEntry(t *testing.T) {
 		},
 		{
 			name: "extract gyazo image",
-			entry: admindb.Entry{
-				Body: "[![Image from Gyazo](https://i.gyazo.com/123.jpg)](https://gyazo.com/123)",
+			entry: entryfile.PathEntry{
+				Entry: entryfile.Entry{
+					Body: "[![Image from Gyazo](https://i.gyazo.com/123.jpg)](https://gyazo.com/123)",
+				},
 			},
 			setupMocks: func(mockStore *mocks.MockEntryImageStore) {},
 			wantImage:  stringPtr("https://i.gyazo.com/123.jpg"),
@@ -219,8 +200,10 @@ func TestEntryImageService_getImageFromEntry(t *testing.T) {
 		},
 		{
 			name: "extract ASIN image",
-			entry: admindb.Entry{
-				Body: "[asin:B00ABC123:detail]",
+			entry: entryfile.PathEntry{
+				Entry: entryfile.Entry{
+					Body: "[asin:B00ABC123:detail]",
+				},
 			},
 			setupMocks: func(mockStore *mocks.MockEntryImageStore) {
 				mockStore.EXPECT().
@@ -232,8 +215,10 @@ func TestEntryImageService_getImageFromEntry(t *testing.T) {
 		},
 		{
 			name: "ASIN lookup error",
-			entry: admindb.Entry{
-				Body: "[asin:B00ABC123:detail]",
+			entry: entryfile.PathEntry{
+				Entry: entryfile.Entry{
+					Body: "[asin:B00ABC123:detail]",
+				},
 			},
 			setupMocks: func(mockStore *mocks.MockEntryImageStore) {
 				mockStore.EXPECT().
@@ -245,8 +230,10 @@ func TestEntryImageService_getImageFromEntry(t *testing.T) {
 		},
 		{
 			name: "no image found",
-			entry: admindb.Entry{
-				Body: "Just plain text",
+			entry: entryfile.PathEntry{
+				Entry: entryfile.Entry{
+					Body: "Just plain text",
+				},
 			},
 			setupMocks: func(mockStore *mocks.MockEntryImageStore) {},
 			wantImage:  nil,
@@ -254,8 +241,10 @@ func TestEntryImageService_getImageFromEntry(t *testing.T) {
 		},
 		{
 			name: "multiple images - takes first",
-			entry: admindb.Entry{
-				Body: `<img src="https://first.com/image.png"> and ![second](https://second.com/image.jpg)`,
+			entry: entryfile.PathEntry{
+				Entry: entryfile.Entry{
+					Body: `<img src="https://first.com/image.png"> and ![second](https://second.com/image.jpg)`,
+				},
 			},
 			setupMocks: func(mockStore *mocks.MockEntryImageStore) {},
 			wantImage:  stringPtr("https://first.com/image"),
