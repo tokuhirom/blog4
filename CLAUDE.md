@@ -105,7 +105,7 @@ Preact-based admin interface with server-side rendering and JSON APIs:
 **Key Routes** (`/internal/admin/admin_router.go`):
 - `/admin/entries/search` - Entry list page (GET)
 - `/admin/entries/edit?path=...` - Entry edit page (GET)
-- `/admin/api/entries` - Entry list data (GET)
+- `/admin/api/entries?q=...&offset=...` - One page of the entry list, searched on the server (GET)
 - `/admin/api/entries/create` - Create new entry (POST)
 - `/admin/api/entries/title` - Update entry title (PUT)
 - `/admin/api/entries/body` - Update entry body (PUT)

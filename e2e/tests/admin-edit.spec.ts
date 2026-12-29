@@ -2,10 +2,10 @@ import { test, expect, type Page } from '@playwright/test';
 
 import { openNewEntry } from './helpers';
 
-// DB に保存されている内容を返す。自動保存の完了は画面に出ないので、これで待つ。
+// 保存されている内容を一覧から返す。編集した記事は先頭に来るので、最初のページに必ず入る。自動保存の完了は画面に出ないので、これで待つ。
 async function savedEntry(page: Page, path: string) {
     const res = await page.request.get('/admin/api/entries');
-    const entries = await res.json();
+    const { entries } = await res.json();
     return entries.find((e) => e.path === path);
 }
 
@@ -21,7 +21,7 @@ test('admin edit: create, auto-save, publish and delete an entry', async ({ page
     await page.locator('.cm-content').click();
     await page.keyboard.insertText('自動保存された**本文**です。');
     await expect
-        .poll(async () => (await savedEntry(page, path)).body)
+        .poll(async () => (await savedEntry(page, path)).body_preview)
         .toBe('自動保存された**本文**です。');
 
     await page.reload();

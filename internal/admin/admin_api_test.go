@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"net/textproto"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -401,37 +403,105 @@ func TestShareTarget(t *testing.T) {
 	assert.Equal(t, "private", got.Visibility)
 }
 
+func (c *client) listEntries(params string) admin.APIEntryList {
+	c.t.Helper()
+	res := c.get("/admin/api/entries" + params)
+	require.Equal(c.t, http.StatusOK, res.Code)
+	var list admin.APIEntryList
+	require.NoError(c.t, json.Unmarshal(res.Body.Bytes(), &list))
+	return list
+}
+
+func titles(list admin.APIEntryList) []string {
+	var titles []string
+	for _, e := range list.Entries {
+		titles = append(titles, e.Title)
+	}
+	return titles
+}
+
 func TestListEntries(t *testing.T) {
 	c := newLoggedInClient(t, nil)
 	now := time.Now().Truncate(time.Second)
 	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "older", Title: "Older", Body: "b", Image: "https://example.com/a.png", Public: true, UpdatedAt: now.Add(-2 * time.Hour)})
-	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "newer", Title: "Newer", Body: "# Head\n[[Wiki]] text", UpdatedAt: now.Add(-time.Hour)})
+	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "newer", Title: "Newer", Body: "# Head\n[[Wiki]] text </script>", UpdatedAt: now.Add(-time.Hour)})
 
-	res := c.get("/admin/api/entries")
-	require.Equal(t, http.StatusOK, res.Code)
-	var cards []admin.APIEntryCard
-	require.NoError(t, json.Unmarshal(res.Body.Bytes(), &cards))
-	assert.Equal(t, []admin.APIEntryCard{
-		{Path: "newer", Title: "Newer", Body: "# Head\n[[Wiki]] text", BodyPreview: "Head Wiki text", Visibility: "private"},
-		{Path: "older", Title: "Older", Body: "b", BodyPreview: "b", Visibility: "public", ImageURL: "https://example.com/a.png"},
-	}, cards)
+	want := admin.APIEntryList{Entries: []admin.APIEntryCard{
+		{Path: "newer", Title: "Newer", BodyPreview: "Head Wiki text </script>", Visibility: "private"},
+		{Path: "older", Title: "Older", BodyPreview: "b", Visibility: "public", ImageURL: "https://example.com/a.png"},
+	}}
+	assert.Equal(t, want, c.listEntries(""))
+
+	// The page embeds the same list, so that it can be shown without waiting for the API.
+	m := regexp.MustCompile(`(?s)<script id="entry-list-data"[^>]*>(.*?)</script>`).
+		FindStringSubmatch(c.get("/admin/entries/search").Body.String())
+	require.NotNil(t, m)
+	var embedded admin.APIEntryList
+	require.NoError(t, json.Unmarshal([]byte(m[1]), &embedded))
+	assert.Equal(t, want, embedded)
 }
 
-func TestListEntriesIsCompressed(t *testing.T) {
+func TestListEntriesPages(t *testing.T) {
 	c := newLoggedInClient(t, nil)
-	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "a", Title: "A", Body: "text"})
+	now := time.Now().Truncate(time.Second)
+	for i := range 61 {
+		title := fmt.Sprintf("entry %02d", i)
+		testutil.InsertEntry(t, c.db, testutil.Entry{Path: strconv.Itoa(i), Title: title, Body: "b", UpdatedAt: now.Add(-time.Duration(i) * time.Minute)})
+	}
 
-	req := httptest.NewRequest(http.MethodGet, "/admin/api/entries", nil)
-	req.Header.Set("Accept-Encoding", "gzip")
-	res := c.send(req)
-	require.Equal(t, http.StatusOK, res.Code)
-	require.Equal(t, "gzip", res.Header().Get("Content-Encoding"))
-	zr, err := gzip.NewReader(res.Body)
-	require.NoError(t, err)
-	var cards []admin.APIEntryCard
-	require.NoError(t, json.NewDecoder(zr).Decode(&cards))
-	require.Len(t, cards, 1)
-	assert.Equal(t, "text", cards[0].Body)
+	first := c.listEntries("")
+	assert.Len(t, first.Entries, 60)
+	assert.Equal(t, "entry 00", first.Entries[0].Title)
+	assert.True(t, first.HasMore)
+
+	second := c.listEntries("?offset=60")
+	assert.Equal(t, []string{"entry 60"}, titles(second))
+	assert.False(t, second.HasMore)
+
+	assert.JSONEq(t, `{"entries": [], "has_more": false}`, c.get("/admin/api/entries?offset=100").Body.String())
+	assert.Equal(t, http.StatusBadRequest, c.get("/admin/api/entries?offset=-1").Code)
+}
+
+func TestSearchEntries(t *testing.T) {
+	c := newLoggedInClient(t, nil)
+	now := time.Now().Truncate(time.Second)
+	for i, e := range []testutil.Entry{
+		{Path: "a", Title: "Diary", Body: "about docker and 日本語"},
+		{Path: "b", Title: "Docker", Body: "setup"},
+		{Path: "c", Title: "Other", Body: "nothing"},
+		{Path: "d", Title: "Memo", Body: "DOCKER"},
+	} {
+		e.UpdatedAt = now.Add(-time.Duration(i) * time.Minute)
+		testutil.InsertEntry(t, c.db, e)
+	}
+
+	for query, want := range map[string][]string{
+		"docker":       {"Docker", "Diary", "Memo"}, // the title counts more, then newest first
+		"Docker 日本語":   {"Diary"},
+		"docker　setup": {"Docker"},
+		"100%":         nil,
+		" ":            {"Diary", "Docker", "Other", "Memo"},
+	} {
+		assert.Equal(t, want, titles(c.listEntries("?q="+url.QueryEscape(query))), query)
+	}
+}
+
+func TestEntryListIsCompressed(t *testing.T) {
+	c := newLoggedInClient(t, nil)
+	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "a", Title: "Compressed title", Body: "text"})
+
+	for _, target := range []string{"/admin/api/entries", "/admin/entries/search"} {
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		res := c.send(req)
+		require.Equal(t, http.StatusOK, res.Code)
+		require.Equal(t, "gzip", res.Header().Get("Content-Encoding"))
+		zr, err := gzip.NewReader(res.Body)
+		require.NoError(t, err)
+		body, err := io.ReadAll(zr)
+		require.NoError(t, err)
+		assert.Contains(t, string(body), "Compressed title")
+	}
 }
 
 func TestPreviewMarkdown(t *testing.T) {
