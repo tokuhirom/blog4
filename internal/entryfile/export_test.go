@@ -18,6 +18,8 @@ func TestExport(t *testing.T) {
 	queries := admindb.New(db)
 	testutil.InsertEntry(t, db, testutil.Entry{Path: "2026/01/02/030405", Title: "公開: 記事", Body: "本文\r\n---\n", Public: true})
 	testutil.InsertEntry(t, db, testutil.Entry{Path: "draft", Title: "下書き", Body: ""})
+	_, err := db.Exec("INSERT INTO entry_image (path, url) VALUES ('2026/01/02/030405', 'https://example.com/a.png')")
+	require.NoError(t, err)
 	dir := filepath.Join(t.TempDir(), "new")
 
 	result, err := entryfile.Export(t.Context(), queries, dir, false)
@@ -32,6 +34,7 @@ func TestExport(t *testing.T) {
 	assert.Equal(t, "本文\r\n---\n", entry.Body)
 	assert.Equal(t, entryfile.VisibilityPublic, entry.Visibility)
 	assert.NotNil(t, entry.PublishedAt)
+	assert.Equal(t, "https://example.com/a.png", entry.Image)
 	assert.FileExists(t, filepath.Join(dir, ".gitattributes"))
 
 	// 既存の記事があるときは、明示しない限り触らない
