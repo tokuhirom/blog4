@@ -2,6 +2,7 @@ package admin_test
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"io"
 	"mime/multipart"
@@ -414,6 +415,23 @@ func TestListEntries(t *testing.T) {
 		{Path: "newer", Title: "Newer", Body: "# Head\n[[Wiki]] text", BodyPreview: "Head Wiki text", Visibility: "private"},
 		{Path: "older", Title: "Older", Body: "b", BodyPreview: "b", Visibility: "public", ImageURL: "https://example.com/a.png"},
 	}, cards)
+}
+
+func TestListEntriesIsCompressed(t *testing.T) {
+	c := newLoggedInClient(t, nil)
+	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "a", Title: "A", Body: "text"})
+
+	req := httptest.NewRequest(http.MethodGet, "/admin/api/entries", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	res := c.send(req)
+	require.Equal(t, http.StatusOK, res.Code)
+	require.Equal(t, "gzip", res.Header().Get("Content-Encoding"))
+	zr, err := gzip.NewReader(res.Body)
+	require.NoError(t, err)
+	var cards []admin.APIEntryCard
+	require.NoError(t, json.NewDecoder(zr).Decode(&cards))
+	require.Len(t, cards, 1)
+	assert.Equal(t, "text", cards[0].Body)
 }
 
 func TestPreviewMarkdown(t *testing.T) {

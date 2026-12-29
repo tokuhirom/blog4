@@ -5,7 +5,7 @@ export function EntryCard({ entry }) {
         <a href={`/admin/entries/edit?path=${entry.path}`} class={className}>
             <div class="entry-card-content">
                 <h3 class="entry-title">{entry.title}</h3>
-                {entry.image_url && <img src={entry.image_url} class="entry-image" alt="" />}
+                {entry.image_url && <img loading="lazy" src={entry.image_url} class="entry-image" alt="" />}
                 <p class="entry-body">{entry.body_preview}</p>
             </div>
         </a>
