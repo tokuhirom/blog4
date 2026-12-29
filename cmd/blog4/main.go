@@ -5,14 +5,10 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
-	"strconv"
-	"time"
 
 	"github.com/caarlos0/env/v11"
-	"github.com/go-sql-driver/mysql"
 
 	"github.com/tokuhirom/blog4/db/admin/admindb"
 	"github.com/tokuhirom/blog4/internal"
@@ -23,6 +19,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		if err := runCommand(os.Args[1], os.Args[2:]); err != nil {
+			slog.Error("command failed", slog.String("command", os.Args[1]), slog.Any("error", err))
+			os.Exit(1)
+		}
+		return
+	}
 	if err := DoMain(); err != nil {
 		slog.Error("failed to start server", slog.Any("error", err))
 		os.Exit(1)
@@ -36,27 +39,9 @@ func DoMain() error {
 		return fmt.Errorf("failed to parse Config: %w", err)
 	}
 
-	mysqlConfig := mysql.Config{
-		User:                 cfg.DBUser,
-		Passwd:               cfg.DBPassword,
-		Net:                  "tcp",
-		Addr:                 net.JoinHostPort(cfg.DBHostname, strconv.Itoa(cfg.DBPort)),
-		DBName:               cfg.DBName,
-		AllowNativePasswords: true,
-		ParseTime:            true,
-		Loc:                  time.FixedZone("Asia/Tokyo", cfg.TimeZoneOffset), // Set time zone to JST
-	}
-	// TiDB CR is only reachable over TLS. The local development MariaDB does not
-	// serve TLS, so keep it disabled there (same switch as the S3 client below).
-	if !cfg.LocalDev {
-		mysqlConfig.TLSConfig = "true"
-	}
-	sqlDB, err := sql.Open("mysql", mysqlConfig.FormatDSN())
+	sqlDB, err := openDB(&cfg)
 	if err != nil {
-		return fmt.Errorf("failed to open DB connection: %w", err)
-	}
-	if err := sqlDB.Ping(); err != nil {
-		return fmt.Errorf("failed to ping DB: %w", err)
+		return err
 	}
 
 	// Use SSL for S3 connections unless in local development mode
