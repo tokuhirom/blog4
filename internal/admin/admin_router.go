@@ -171,6 +171,8 @@ func SetupAdminRoutes(adminGroup *gin.RouterGroup, queries *admindb.Queries, lin
 	adminGroup.POST("/api/entries/preview", handler.APIPreviewMarkdown)
 	adminGroup.POST("/api/entries/upload", handler.UploadEntryImage)
 
+	setupPushRoutes(adminGroup, cfg, queries)
+
 	// Static files
 	adminGroup.Static("/static", "admin/static/")
 }

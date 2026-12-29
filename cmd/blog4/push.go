@@ -13,7 +13,6 @@ import (
 
 	"github.com/tokuhirom/blog4/db/admin/admindb"
 	"github.com/tokuhirom/blog4/internal"
-	"github.com/tokuhirom/blog4/internal/entryfile"
 	"github.com/tokuhirom/blog4/internal/entryrepo"
 )
 
@@ -44,13 +43,9 @@ func pushEntries(args []string) error {
 		return err
 	}
 	defer func() { _ = sqlDB.Close() }()
-	files, counts, err := entryfile.Load(ctx, admindb.New(sqlDB))
-	if err != nil {
-		return err
-	}
 
 	client := entryrepo.NewClient(cfg.EntriesGitHubRepo, cfg.EntriesGitHubBranch, cfg.EntriesGitHubToken)
-	result, err := client.ReplaceEntries(ctx, files, *dryRun)
+	result, counts, err := client.PushAll(ctx, admindb.New(sqlDB), *dryRun)
 	if err != nil {
 		return err
 	}
