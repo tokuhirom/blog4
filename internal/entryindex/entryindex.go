@@ -11,15 +11,18 @@ import (
 	"maps"
 	"net/url"
 	"slices"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite" // database/sql のドライバー
 
 	"github.com/tokuhirom/blog4/internal/entryfile"
 	"github.com/tokuhirom/blog4/internal/entrylink"
+	"github.com/tokuhirom/blog4/internal/entryrepo"
 )
 
-const syncInterval = time.Minute
+// SyncInterval はリポジトリの変更を確かめる間隔
+const SyncInterval = time.Minute
 
 //go:embed schema.sql
 var schema string
@@ -54,6 +57,14 @@ type Syncer struct {
 	db       *sql.DB
 	source   Source
 	location *time.Location
+
+	// mu は Sync と Write を同時に動かさないためのロック。Sync が一覧を取った後に Write が
+	// 進むと、古い一覧で新しい内容を上書きしてしまう。
+	mu sync.Mutex
+
+	// TrackPublications を true にすると、公開された記事を entry_publication に記録する。
+	// 記録した側が、画像の生成と更新通知を済ませてから消す。
+	TrackPublications bool
 }
 
 // NewSyncer creates a new Syncer. 日時は location の時刻として保存する。
@@ -61,9 +72,8 @@ func NewSyncer(db *sql.DB, source Source, location *time.Location) *Syncer {
 	return &Syncer{db: db, source: source, location: location}
 }
 
-// Start は最初の取り込みを終えてから戻り、その後は ctx が終わるまで定期的に取り込む。
-// 前回の写しがあれば、最初の取り込みに失敗しても古い内容のまま続ける。
-func (s *Syncer) Start(ctx context.Context) error {
+// Load は起動時の取り込みをする。前回の写しがあれば、失敗しても古い内容のまま続ける。
+func (s *Syncer) Load(ctx context.Context) error {
 	if err := s.Sync(ctx); err != nil {
 		commit, commitErr := s.commit(ctx)
 		if commitErr != nil || commit == "" {
@@ -71,8 +81,16 @@ func (s *Syncer) Start(ctx context.Context) error {
 		}
 		slog.Error("failed to sync entries, showing the previous copy", slog.String("commit", commit), slog.Any("error", err))
 	}
+	return nil
+}
+
+// Start は最初の取り込みを終えてから戻り、その後は ctx が終わるまで定期的に取り込む
+func (s *Syncer) Start(ctx context.Context) error {
+	if err := s.Load(ctx); err != nil {
+		return err
+	}
 	go func() {
-		ticker := time.NewTicker(syncInterval)
+		ticker := time.NewTicker(SyncInterval)
 		defer ticker.Stop()
 		for {
 			select {
@@ -102,6 +120,12 @@ func (s *Syncer) commit(ctx context.Context) (string, error) {
 // 読めないファイルやタイトルが重複したファイルがあっても、残りは取り込む。
 // そのファイルに前の版があれば、前の版を残す。
 func (s *Syncer) Sync(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sync(ctx)
+}
+
+func (s *Syncer) sync(ctx context.Context) error {
 	head, err := s.source.HeadCommit(ctx)
 	if err != nil {
 		return err
@@ -137,6 +161,56 @@ func (s *Syncer) Sync(ctx context.Context) error {
 	return s.apply(ctx, head, changed, files, deleted)
 }
 
+// Writer は、写しがほかの更新で変わらない間だけ使える操作
+type Writer struct{ s *Syncer }
+
+// Exclusive は、取り込みを止めた状態で f を呼ぶ
+func (s *Syncer) Exclusive(f func(Writer) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return f(Writer{s})
+}
+
+// Sync はリポジトリの変更を取り込む
+func (w Writer) Sync(ctx context.Context) error { return w.s.sync(ctx) }
+
+// Apply は、リポジトリに書き込んだ 1 ファイルを次の取り込みを待たずに写しへ反映する。
+// content が nil なら削除。record は同じトランザクションの中で呼ぶ。
+func (w Writer) Apply(ctx context.Context, name string, content []byte, commit entryrepo.Commit, record func(*sql.Tx) error) error {
+	s := w.s
+	synced, err := s.commit(ctx)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if content == nil {
+		err = deleteFile(ctx, tx, name)
+	} else {
+		_, err = s.loadFiles(ctx, tx, map[string]string{name: commit.BlobSHA}, entryfile.Files{name: content}, s.TrackPublications)
+	}
+	if err != nil {
+		return err
+	}
+	// 間にほかのコミットがなければ、写しはもう最新になっている
+	if synced == commit.Parent {
+		if err := recordCommit(ctx, tx, commit.SHA); err != nil {
+			return err
+		}
+	}
+	if err := record(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit transaction: %w", err)
+	}
+	return nil
+}
+
 // syncedFiles は記録済みのファイルと blob の ID を返す。取り込めなかったファイルの ID は空にする。
 func (s *Syncer) syncedFiles(ctx context.Context) (map[string]string, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT file_path, CASE WHEN error = '' THEN blob_sha ELSE '' END FROM entry_file")
@@ -156,6 +230,10 @@ func (s *Syncer) syncedFiles(ctx context.Context) (map[string]string, error) {
 }
 
 func (s *Syncer) apply(ctx context.Context, head string, blobs map[string]string, files entryfile.Files, deleted []string) error {
+	synced, err := s.commit(ctx)
+	if err != nil {
+		return err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
@@ -163,16 +241,34 @@ func (s *Syncer) apply(ctx context.Context, head string, blobs map[string]string
 	defer func() { _ = tx.Rollback() }()
 
 	for _, name := range deleted {
-		if err := deleteEntry(ctx, tx, name); err != nil {
+		if err := deleteFile(ctx, tx, name); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM entry_file WHERE file_path = ?", name); err != nil {
-			return fmt.Errorf("failed to delete %s: %w", name, err)
-		}
 	}
+	// 最初の取り込みでは、公開済みの記事もすべて新しく見える
+	problems, err := s.loadFiles(ctx, tx, blobs, files, s.TrackPublications && synced != "")
+	if err != nil {
+		return err
+	}
+	if err := recordCommit(ctx, tx, head); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit transaction: %w", err)
+	}
+	for name, problem := range problems {
+		slog.Warn("entry file was not loaded", slog.String("file", name), slog.String("reason", problem))
+	}
+	slog.Info("synced entries", slog.String("commit", head), slog.Int("changed", len(files)),
+		slog.Int("deleted", len(deleted)), slog.Int("problems", len(problems)))
+	return nil
+}
 
+// loadFiles は files を保存し、取り込めなかったファイルとその理由を返す
+func (s *Syncer) loadFiles(ctx context.Context, tx *sql.Tx, blobs map[string]string, files entryfile.Files, trackPublications bool) (map[string]string, error) {
 	problems := make(map[string]string)
 	entries := make(map[string]entryfile.Entry)
+	wasPublic := make(map[string]bool)
 	for name, content := range files {
 		entry, err := entryfile.Unmarshal(content)
 		if err != nil {
@@ -180,13 +276,22 @@ func (s *Syncer) apply(ctx context.Context, head string, blobs map[string]string
 			continue
 		}
 		entries[name] = entry
+		if !trackPublications {
+			continue
+		}
+		entryPath, _ := entryfile.EntryPath(name)
+		var public bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM entry WHERE path = ? AND visibility = 'public')", entryPath).Scan(&public); err != nil {
+			return nil, fmt.Errorf("failed to get visibility of %s: %w", name, err)
+		}
+		wasPublic[name] = public
 	}
 	// 取り込めない記事を除くと、その記事の前の版とぶつかる記事が新たに出ることがあるので、
 	// なくなるまでやり直す。除いた記事の前の版には触らないので、そのまま残る。
 	for {
 		conflicts, err := s.replaceEntries(ctx, tx, entries)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if len(conflicts) == 0 {
 			break
@@ -199,21 +304,38 @@ func (s *Syncer) apply(ctx context.Context, head string, blobs map[string]string
 	for name := range files {
 		if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO entry_file (file_path, blob_sha, error) VALUES (?, ?, ?)",
 			name, blobs[name], problems[name]); err != nil {
-			return fmt.Errorf("failed to record %s: %w", name, err)
+			return nil, fmt.Errorf("failed to record %s: %w", name, err)
 		}
 	}
+	if !trackPublications {
+		return problems, nil
+	}
+	for name, entry := range entries {
+		if entry.Visibility != entryfile.VisibilityPublic || wasPublic[name] {
+			continue
+		}
+		entryPath, _ := entryfile.EntryPath(name)
+		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO entry_publication (path) VALUES (?)", entryPath); err != nil {
+			return nil, fmt.Errorf("failed to record publication of %s: %w", name, err)
+		}
+	}
+	return problems, nil
+}
 
-	if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO sync_state (id, commit_sha) VALUES (1, ?)", head); err != nil {
+func recordCommit(ctx context.Context, tx *sql.Tx, commit string) error {
+	if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO sync_state (id, commit_sha) VALUES (1, ?)", commit); err != nil {
 		return fmt.Errorf("failed to record commit: %w", err)
 	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("failed to commit transaction: %w", err)
+	return nil
+}
+
+func deleteFile(ctx context.Context, tx *sql.Tx, name string) error {
+	if err := deleteEntry(ctx, tx, name); err != nil {
+		return err
 	}
-	for name, problem := range problems {
-		slog.Warn("entry file was not loaded", slog.String("file", name), slog.String("reason", problem))
+	if _, err := tx.ExecContext(ctx, "DELETE FROM entry_file WHERE file_path = ?", name); err != nil {
+		return fmt.Errorf("failed to delete %s: %w", name, err)
 	}
-	slog.Info("synced entries", slog.String("commit", head), slog.Int("changed", len(files)),
-		slog.Int("deleted", len(deleted)), slog.Int("problems", len(problems)))
 	return nil
 }
 

@@ -20,8 +20,10 @@ func runCommand(name string, args []string) error {
 		return exportEntries(args)
 	case "push-entries":
 		return pushEntries(args)
+	case "restore-entries":
+		return restoreEntries(args)
 	default:
-		return fmt.Errorf("unknown command %q (available: export-entries, push-entries)", name)
+		return fmt.Errorf("unknown command %q (available: export-entries, push-entries, restore-entries)", name)
 	}
 }
 

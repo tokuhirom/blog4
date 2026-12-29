@@ -14,12 +14,15 @@ import (
 
 	"github.com/tokuhirom/blog4/db/admin/admindb"
 	"github.com/tokuhirom/blog4/internal"
+	"github.com/tokuhirom/blog4/internal/admin"
 	"github.com/tokuhirom/blog4/internal/amazon"
 	"github.com/tokuhirom/blog4/internal/entryindex"
 	"github.com/tokuhirom/blog4/internal/entrylink"
 	"github.com/tokuhirom/blog4/internal/entryrepo"
+	"github.com/tokuhirom/blog4/internal/entrystore"
 	"github.com/tokuhirom/blog4/internal/router"
 	"github.com/tokuhirom/blog4/internal/sobs"
+	"github.com/tokuhirom/blog4/internal/websub"
 )
 
 func main() {
@@ -43,11 +46,6 @@ func DoMain() error {
 		return fmt.Errorf("failed to parse Config: %w", err)
 	}
 
-	sqlDB, err := openDB(&cfg)
-	if err != nil {
-		return err
-	}
-
 	// Use SSL for S3 connections unless in local development mode
 	useSSL := !cfg.LocalDev
 	sobsClient, err := sobs.NewSobsClient(cfg.S3AccessKeyId, cfg.S3SecretAccessKey, cfg.S3Region, cfg.S3AttachmentsBucketName, cfg.S3BackupBucketName, cfg.S3Endpoint, useSSL)
@@ -55,35 +53,25 @@ func DoMain() error {
 		return fmt.Errorf("failed to create SobsClient: %w", err)
 	}
 
-	publicDB := sqlDB
-	if cfg.EntriesDBPath != "" {
-		publicDB, err = openEntryIndex(context.Background(), &cfg)
-		if err != nil {
-			return err
-		}
-		startAmazonWorker(&cfg, publicDB)
+	ctx := context.Background()
+	var store entrystore.Store
+	var publicDB *sql.DB
+	switch cfg.EntriesSource {
+	case "database":
+		store, publicDB, err = setUpDatabase(ctx, &cfg, sobsClient)
+	case "github":
+		store, publicDB, err = setUpGitHub(ctx, &cfg, sobsClient)
+	default:
+		err = fmt.Errorf("unknown ENTRIES_SOURCE %q (use database or github)", cfg.EntriesSource)
+	}
+	if err != nil {
+		return err
 	}
 
-	r, err := router.BuildRouter(cfg, sqlDB, publicDB, sobsClient)
+	r, err := router.BuildRouter(cfg, store, publicDB, sobsClient)
 	if err != nil {
 		return fmt.Errorf("failed to build router: %w", err)
 	}
-
-	go (func() {
-		slog.Info("Starting backup process")
-		internal.StartBackup(&cfg, sobsClient)
-	})()
-
-	startAmazonWorker(&cfg, sqlDB)
-	// entry_link を本文に合わせ直す。更新処理が抜けていた期間に保存された記事もここで直る
-	go func() {
-		updated, err := entrylink.NewUpdater(sqlDB).UpdateAll(context.Background())
-		if err != nil {
-			slog.Error("failed to update entry links", slog.Int("updated", updated), slog.Any("error", err))
-			return
-		}
-		slog.Info("entry links are up to date", slog.Int("updated", updated))
-	}()
 
 	// Start the server
 	slog.Info("Starting server", slog.String("url", "http://localhost:8181/"))
@@ -109,21 +97,85 @@ func startAmazonWorker(cfg *internal.Config, sqlDB *sql.DB) {
 	go amazon.NewWorker(admindb.New(sqlDB), client).Run(context.Background())
 }
 
-// openEntryIndex opens the SQLite copy of the entry repository and keeps it up to date.
-func openEntryIndex(ctx context.Context, cfg *internal.Config) (*sql.DB, error) {
-	if cfg.EntriesGitHubRepo == "" || cfg.EntriesGitHubToken == "" {
-		return nil, errors.New("ENTRIES_DB_PATH needs ENTRIES_GITHUB_REPO and ENTRIES_GITHUB_TOKEN")
+// setUpDatabase uses MySQL as the source of the entries.
+func setUpDatabase(ctx context.Context, cfg *internal.Config, sobsClient *sobs.SobsClient) (entrystore.Store, *sql.DB, error) {
+	sqlDB, err := openDB(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	publicDB := sqlDB
+	if cfg.EntriesDBPath != "" {
+		indexDB, syncer, _, err := openEntryIndex(ctx, cfg)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := syncer.Start(ctx); err != nil {
+			_ = indexDB.Close()
+			return nil, nil, err
+		}
+		publicDB = indexDB
+		startAmazonWorker(cfg, publicDB)
+	}
+
+	go func() {
+		slog.Info("Starting backup process")
+		internal.StartBackup(cfg, sobsClient)
+	}()
+	startAmazonWorker(cfg, sqlDB)
+	// entry_link を本文に合わせ直す。更新処理が抜けていた期間に保存された記事もここで直る
+	go func() {
+		updated, err := entrylink.NewUpdater(sqlDB).UpdateAll(ctx)
+		if err != nil {
+			slog.Error("failed to update entry links", slog.Int("updated", updated), slog.Any("error", err))
+			return
+		}
+		slog.Info("entry links are up to date", slog.Int("updated", updated))
+	}()
+	return entrystore.NewDatabase(sqlDB), publicDB, nil
+}
+
+// setUpGitHub uses the entry repository as the source of the entries. MySQL is not needed.
+func setUpGitHub(ctx context.Context, cfg *internal.Config, sobsClient *sobs.SobsClient) (entrystore.Store, *sql.DB, error) {
+	indexDB, syncer, client, err := openEntryIndex(ctx, cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	store := entrystore.NewGit(indexDB, syncer, client, location(cfg))
+	if err := syncer.Load(ctx); err != nil {
+		_ = indexDB.Close()
+		return nil, nil, err
+	}
+
+	ogImages := admin.NewOGImageService(*cfg, sobsClient, store)
+	notifier := websub.NewNotifier(cfg.GetHubUrls(), cfg.GetFeedUrl())
+	store.OnPublish = func(ctx context.Context, path string) {
+		if ogImages != nil {
+			if err := ogImages.EnsureOGImage(ctx, path); err != nil {
+				slog.Error("failed to ensure OG image", slog.String("path", path), slog.Any("error", err))
+			}
+		}
+		if err := notifier.Notify(ctx); err != nil {
+			slog.Error("failed to notify WebSub hubs", slog.String("path", path), slog.Any("error", err))
+		}
+	}
+	go store.Run(ctx)
+	startAmazonWorker(cfg, indexDB)
+	return store, indexDB, nil
+}
+
+func location(cfg *internal.Config) *time.Location {
+	return time.FixedZone("Asia/Tokyo", cfg.TimeZoneOffset)
+}
+
+// openEntryIndex opens the SQLite copy of the entry repository. The caller starts syncing it.
+func openEntryIndex(ctx context.Context, cfg *internal.Config) (*sql.DB, *entryindex.Syncer, *entryrepo.Client, error) {
+	if cfg.EntriesDBPath == "" || cfg.EntriesGitHubRepo == "" || cfg.EntriesGitHubToken == "" {
+		return nil, nil, nil, errors.New("ENTRIES_DB_PATH, ENTRIES_GITHUB_REPO and ENTRIES_GITHUB_TOKEN are required to show the entries on GitHub")
 	}
 	indexDB, err := entryindex.Open(ctx, cfg.EntriesDBPath)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
-	syncer := entryindex.NewSyncer(indexDB,
-		entryrepo.NewClient(cfg.EntriesGitHubRepo, cfg.EntriesGitHubBranch, cfg.EntriesGitHubToken),
-		time.FixedZone("Asia/Tokyo", cfg.TimeZoneOffset))
-	if err := syncer.Start(ctx); err != nil {
-		_ = indexDB.Close()
-		return nil, err
-	}
-	return indexDB, nil
+	client := entryrepo.NewClient(cfg.EntriesGitHubRepo, cfg.EntriesGitHubBranch, cfg.EntriesGitHubToken)
+	return indexDB, entryindex.NewSyncer(indexDB, client, location(cfg)), client, nil
 }

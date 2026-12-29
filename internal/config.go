@@ -54,6 +54,10 @@ type Config struct {
 	// public pages show the entries in the repository instead of those in the database.
 	EntriesDBPath string `env:"ENTRIES_DB_PATH"`
 
+	// EntriesSource selects where the entries live: "database" (MySQL) or "github". With "github"
+	// the admin pages commit to that repository, and MySQL is not used at all.
+	EntriesSource string `env:"ENTRIES_SOURCE" envDefault:"database"`
+
 	// OG image generation
 	OGImageEnabled  bool   `env:"OG_IMAGE_ENABLED" envDefault:"true"`
 	OGImageFontPath string `env:"OG_IMAGE_FONT_PATH" envDefault:"/usr/share/fonts/opentype/ipafont-gothic/ipagp.ttf"`

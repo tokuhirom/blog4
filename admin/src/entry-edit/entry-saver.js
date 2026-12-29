@@ -56,9 +56,10 @@ export class EntrySaver {
         this.#schedule(SAVE_DELAY);
     }
 
+    /** @returns {Promise<unknown>} settles when nothing more can be saved for now */
     saveNow() {
-        if (!this.hasUnsavedChanges()) return;
-        this.#enqueue(() => this.#drain());
+        if (!this.hasUnsavedChanges()) return this.#queue;
+        return this.#enqueue(() => this.#drain());
     }
 
     /** Saves pending edits first, so that what gets published is what the editor shows. */

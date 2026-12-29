@@ -64,13 +64,13 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && strings.HasPrefix(path, "/git/trees/"):
 		entries := []treeEntry{{Path: "entries", Type: "tree"}}
 		for name, content := range f.trees[strings.TrimPrefix(path, "/git/trees/")] {
-			entries = append(entries, treeEntry{Path: name, Type: "blob", SHA: blobSHA([]byte(content))})
+			entries = append(entries, treeEntry{Path: name, Type: "blob", SHA: BlobSHA([]byte(content))})
 		}
 		reply(map[string]any{"tree": entries})
 	case r.Method == http.MethodGet && strings.HasPrefix(path, "/git/blobs/"):
 		f.blobGets++
 		for _, content := range f.files() {
-			if blobSHA([]byte(content)) == strings.TrimPrefix(path, "/git/blobs/") {
+			if BlobSHA([]byte(content)) == strings.TrimPrefix(path, "/git/blobs/") {
 				_, _ = w.Write([]byte(content))
 				return
 			}
@@ -137,10 +137,92 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.head = req.SHA
 		reply(map[string]any{})
+	case strings.HasPrefix(path, "/contents/"):
+		f.changeFile(w, r, strings.TrimPrefix(path, "/contents/"))
 	default:
 		f.t.Errorf("unexpected request: %s %s", r.Method, r.URL)
 		w.WriteHeader(http.StatusNotFound)
 	}
+}
+
+// changeFile は Contents API の PUT と DELETE
+func (f *fakeGitHub) changeFile(w http.ResponseWriter, r *http.Request, name string) {
+	var req struct {
+		Message string  `json:"message"`
+		Content []byte  `json:"content"`
+		SHA     *string `json:"sha"`
+		Branch  string  `json:"branch"`
+	}
+	assert.NoError(f.t, json.NewDecoder(r.Body).Decode(&req))
+	assert.NotEmpty(f.t, req.Message)
+	assert.Equal(f.t, "main", req.Branch)
+	fail := func(status int) {
+		w.WriteHeader(status)
+		assert.NoError(f.t, json.NewEncoder(w).Encode(map[string]string{"message": "refused"}))
+	}
+	current, exists := f.files()[name]
+	switch {
+	case exists && req.SHA == nil:
+		fail(http.StatusUnprocessableEntity)
+		return
+	case !exists && r.Method == http.MethodDelete:
+		fail(http.StatusNotFound)
+		return
+	case req.SHA != nil && *req.SHA != BlobSHA([]byte(current)):
+		fail(http.StatusConflict)
+		return
+	}
+
+	tree := maps.Clone(f.files())
+	response := map[string]any{"content": nil}
+	if r.Method == http.MethodDelete {
+		delete(tree, name)
+	} else {
+		tree[name] = string(req.Content)
+		response["content"] = object{SHA: BlobSHA(req.Content)}
+	}
+	parent := f.head
+	treeSHA := fmt.Sprintf("tree%d", len(f.trees))
+	f.trees[treeSHA] = tree
+	f.head = fmt.Sprintf("commit%d", len(f.commits))
+	f.commits[f.head] = treeSHA
+	response["commit"] = map[string]any{"sha": f.head, "parents": []object{{SHA: parent}}}
+	w.Header().Set("GitHub-Authentication-Token-Expiration", "2027-01-02 03:04:05 UTC")
+	assert.NoError(f.t, json.NewEncoder(w).Encode(response))
+}
+
+func TestWriteAndDeleteFile(t *testing.T) {
+	const name = "entries/2026/12/29/日本語 #1.md"
+	fake, client := newFakeGitHub(t, map[string]string{"README.md": "readme"})
+	assert.Nil(t, client.TokenExpiry())
+
+	created, err := client.WriteFile(t.Context(), name, []byte("本文\r\n"), "", "追加")
+	require.NoError(t, err)
+	assert.Equal(t, Commit{SHA: "commit1", Parent: "commit0", BlobSHA: BlobSHA([]byte("本文\r\n"))}, created)
+	assert.Equal(t, "本文\r\n", fake.files()[name])
+	assert.Equal(t, 2027, client.TokenExpiry().Year())
+
+	_, err = client.WriteFile(t.Context(), name, []byte("x"), "", "追加")
+	require.ErrorIs(t, err, ErrStale, "the file exists")
+	_, err = client.WriteFile(t.Context(), name, []byte("x"), "old", "更新")
+	require.ErrorIs(t, err, ErrStale)
+	_, err = client.DeleteFile(t.Context(), name, "old", "削除")
+	require.ErrorIs(t, err, ErrStale)
+
+	updated, err := client.WriteFile(t.Context(), name, []byte("new"), created.BlobSHA, "更新")
+	require.NoError(t, err)
+	deleted, err := client.DeleteFile(t.Context(), name, updated.BlobSHA, "削除")
+	require.NoError(t, err)
+	assert.Equal(t, Commit{SHA: "commit3", Parent: "commit2"}, deleted)
+	assert.Equal(t, map[string]string{"README.md": "readme"}, fake.files())
+	_, err = client.DeleteFile(t.Context(), name, updated.BlobSHA, "削除")
+	require.ErrorIs(t, err, ErrStale)
+
+	fake.public = true
+	_, err = client.WriteFile(t.Context(), name, []byte("x"), "", "追加")
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, ErrStale)
+	assert.Len(t, fake.files(), 1)
 }
 
 func TestReplaceEntries(t *testing.T) {
@@ -217,7 +299,7 @@ func TestReplaceEntriesRefuses(t *testing.T) {
 
 func TestBlobSHAMatchesGit(t *testing.T) {
 	// printf 'hello\n' | git hash-object --stdin
-	assert.Equal(t, "ce013625030ba8dba906f756967f9e9ca394464a", blobSHA([]byte("hello\n")))
+	assert.Equal(t, "ce013625030ba8dba906f756967f9e9ca394464a", BlobSHA([]byte("hello\n")))
 }
 
 func TestReadEntries(t *testing.T) {

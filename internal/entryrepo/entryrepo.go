@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -35,6 +36,8 @@ type Client struct {
 	repo       string
 	branch     string
 	token      string
+
+	tokenExpiry atomic.Pointer[time.Time]
 }
 
 // NewClient creates a new Client. repo is "owner/name".
@@ -201,7 +204,7 @@ func diff(current map[string]string, want entryfile.Files) ([]any, Result) {
 	var changes []any
 	var result Result
 	for name, content := range want {
-		if current[name] == blobSHA(content) {
+		if current[name] == BlobSHA(content) {
 			continue
 		}
 		changes = append(changes, treeWrite{Path: name, Mode: "100644", Type: "blob", Content: string(content)})
@@ -216,8 +219,8 @@ func diff(current map[string]string, want entryfile.Files) ([]any, Result) {
 	return changes, result
 }
 
-// blobSHA は git がファイルの内容に付ける ID を返す
-func blobSHA(content []byte) string {
+// BlobSHA は git がファイルの内容に付ける ID を返す
+func BlobSHA(content []byte) string {
 	hash := sha1.New() //nolint:gosec // git の仕様
 	hash.Write([]byte("blob " + strconv.Itoa(len(content)) + "\x00"))
 	hash.Write(content)
@@ -264,13 +267,14 @@ func (c *Client) request(ctx context.Context, method, path, accept string, body 
 	if err != nil {
 		return nil, err
 	}
+	c.recordTokenExpiry(resp.Header)
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		defer func() { _ = resp.Body.Close() }()
 		var apiError struct {
 			Message string `json:"message"`
 		}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&apiError)
-		return nil, fmt.Errorf("GitHub returned %s: %s", resp.Status, apiError.Message)
+		return nil, &statusError{code: resp.StatusCode, status: resp.Status, message: apiError.Message}
 	}
 	return resp, nil
 }

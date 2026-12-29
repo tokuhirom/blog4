@@ -11,12 +11,10 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/tokuhirom/blog4/internal"
-	"github.com/tokuhirom/blog4/internal/entrylink"
+	"github.com/tokuhirom/blog4/internal/entrystore"
 	"github.com/tokuhirom/blog4/internal/ogimage"
 	"github.com/tokuhirom/blog4/internal/sobs"
 	"github.com/tokuhirom/blog4/internal/websub"
-
-	"github.com/tokuhirom/blog4/db/admin/admindb"
 )
 
 // NoCacheMiddleware sets Cache-Control headers to prevent caching of dynamic content
@@ -58,7 +56,7 @@ func abortUnauthenticated(c *gin.Context) {
 }
 
 // GinSessionMiddleware validates session and redirects to login if needed
-func GinSessionMiddleware(queries *admindb.Queries) gin.HandlerFunc {
+func GinSessionMiddleware(store entrystore.Store) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Skip authentication for login routes, static files, PWA files
 		path := c.Request.URL.Path
@@ -81,7 +79,7 @@ func GinSessionMiddleware(queries *admindb.Queries) gin.HandlerFunc {
 		}
 
 		// Validate session
-		session, err := queries.GetSession(c.Request.Context(), sessionID)
+		session, err := store.GetSession(c.Request.Context(), sessionID)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				slog.Info("Invalid session", slog.String("sessionID", sessionID))
@@ -97,7 +95,7 @@ func GinSessionMiddleware(queries *admindb.Queries) gin.HandlerFunc {
 		// Update last accessed time in background
 		go func() {
 			ctx := context.Background()
-			if err := queries.UpdateSessionLastAccessed(ctx, sessionID); err != nil {
+			if err := store.UpdateSessionLastAccessed(ctx, sessionID); err != nil {
 				slog.Error("Failed to update session last accessed", slog.String("error", err.Error()))
 			}
 		}()
@@ -108,24 +106,27 @@ func GinSessionMiddleware(queries *admindb.Queries) gin.HandlerFunc {
 	}
 }
 
-// SetupAdminRoutes configures admin routes on the given router group
-func SetupAdminRoutes(adminGroup *gin.RouterGroup, queries *admindb.Queries, linkUpdater *entrylink.Updater, sobsClient *sobs.SobsClient, cfg internal.Config) {
-	// Initialize OG image service
-	var ogImageService *ogimage.Service
-	if cfg.OGImageEnabled {
-		s3Adapter := ogimage.NewSobsAdapter(sobsClient)
-		ogGenerator := ogimage.NewGenerator(ogimage.Config{
-			S3Client:  s3Adapter,
-			S3BaseURL: cfg.S3AttachmentsBaseUrl,
-			FontPath:  cfg.OGImageFontPath,
-			SiteName:  cfg.SiteName,
-			SiteURL:   cfg.SiteBaseUrl,
-		})
-		ogImageService = ogimage.NewService(ogGenerator, queries)
+// NewOGImageService は OG 画像を作るサービスを返す。無効に設定されていれば nil を返す。
+func NewOGImageService(cfg internal.Config, sobsClient *sobs.SobsClient, store ogimage.EntryImageStore) *ogimage.Service {
+	if !cfg.OGImageEnabled {
+		return nil
 	}
+	generator := ogimage.NewGenerator(ogimage.Config{
+		S3Client:  ogimage.NewSobsAdapter(sobsClient),
+		S3BaseURL: cfg.S3AttachmentsBaseUrl,
+		FontPath:  cfg.OGImageFontPath,
+		SiteName:  cfg.SiteName,
+		SiteURL:   cfg.SiteBaseUrl,
+	})
+	return ogimage.NewService(generator, store)
+}
+
+// SetupAdminRoutes configures admin routes on the given router group
+func SetupAdminRoutes(adminGroup *gin.RouterGroup, store entrystore.Store, sobsClient *sobs.SobsClient, cfg internal.Config) {
+	ogImageService := NewOGImageService(cfg, sobsClient, store)
 
 	// Create handler
-	handler := NewAdminHandler(queries, linkUpdater, sobsClient, cfg.AdminUser, cfg.AdminPassword, !cfg.LocalDev, cfg.S3AttachmentsBaseUrl, ogImageService)
+	handler := NewAdminHandler(store, sobsClient, cfg.AdminUser, cfg.AdminPassword, !cfg.LocalDev, cfg.S3AttachmentsBaseUrl, ogImageService)
 
 	handler.feedNotifier = websub.NewNotifier(cfg.GetHubUrls(), cfg.GetFeedUrl())
 
@@ -140,7 +141,7 @@ func SetupAdminRoutes(adminGroup *gin.RouterGroup, queries *admindb.Queries, lin
 
 	// Add middlewares for authenticated routes
 	adminGroup.Use(NoCacheMiddleware())
-	adminGroup.Use(GinSessionMiddleware(queries))
+	adminGroup.Use(GinSessionMiddleware(store))
 
 	// Web Share Target endpoint (requires authentication)
 	adminGroup.POST("/share-target", handler.HandleShareTarget)
@@ -170,6 +171,10 @@ func SetupAdminRoutes(adminGroup *gin.RouterGroup, queries *admindb.Queries, lin
 	adminGroup.POST("/api/entries/image/regenerate", handler.APIRegenerateEntryImage)
 	adminGroup.POST("/api/entries/preview", handler.APIPreviewMarkdown)
 	adminGroup.POST("/api/entries/upload", handler.UploadEntryImage)
+
+	if syncer, ok := store.(entrystore.Syncer); ok {
+		setupSyncRoutes(adminGroup, syncer)
+	}
 
 	// Static files
 	adminGroup.Static("/static", "admin/static/")

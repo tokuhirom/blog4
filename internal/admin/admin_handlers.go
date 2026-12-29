@@ -17,18 +17,15 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/tokuhirom/blog4/internal/entrylink"
+	"github.com/tokuhirom/blog4/internal/entrystore"
 	"github.com/tokuhirom/blog4/internal/ogimage"
 	"github.com/tokuhirom/blog4/internal/sobs"
 	"github.com/tokuhirom/blog4/internal/websub"
-
-	"github.com/tokuhirom/blog4/db/admin/admindb"
 )
 
 // AdminHandler handles admin pages and JSON APIs
 type AdminHandler struct {
-	queries              *admindb.Queries
-	linkUpdater          *entrylink.Updater
+	store                entrystore.Store
 	sobsClient           *sobs.SobsClient
 	adminUser            string
 	adminPassword        string
@@ -39,10 +36,9 @@ type AdminHandler struct {
 }
 
 // NewAdminHandler creates a new AdminHandler
-func NewAdminHandler(queries *admindb.Queries, linkUpdater *entrylink.Updater, sobsClient *sobs.SobsClient, adminUser, adminPassword string, isSecure bool, s3AttachmentsBaseUrl string, ogImageService *ogimage.Service) *AdminHandler {
+func NewAdminHandler(store entrystore.Store, sobsClient *sobs.SobsClient, adminUser, adminPassword string, isSecure bool, s3AttachmentsBaseUrl string, ogImageService *ogimage.Service) *AdminHandler {
 	return &AdminHandler{
-		queries:              queries,
-		linkUpdater:          linkUpdater,
+		store:                store,
 		sobsClient:           sobsClient,
 		adminUser:            adminUser,
 		adminPassword:        adminPassword,
@@ -127,7 +123,7 @@ type EntryEditData struct {
 func (h *AdminHandler) RenderEntryEditPage(c *gin.Context) {
 	path := getEntryPath(c)
 
-	entry, err := h.queries.AdminGetEntryByPath(c.Request.Context(), path)
+	entry, err := h.store.GetEntry(c.Request.Context(), path)
 	if err != nil {
 		slog.Error("failed to get entry", slog.String("path", path), slog.Any("error", err))
 		c.String(404, "Entry not found")
@@ -139,8 +135,11 @@ func (h *AdminHandler) RenderEntryEditPage(c *gin.Context) {
 		"path":       entry.Path,
 		"title":      entry.Title,
 		"body":       entry.Body,
-		"visibility": string(entry.Visibility),
-		"updated_at": entry.UpdatedAt.Time.Format(time.RFC3339Nano),
+		"visibility": entry.Visibility,
+		"updated_at": entry.Token,
+	}
+	if _, ok := h.store.(entrystore.Syncer); ok {
+		initData["syncs"] = "true" // saved edits still have to reach GitHub
 	}
 	jsonBytes, err := json.Marshal(initData)
 	if err != nil {
@@ -153,8 +152,8 @@ func (h *AdminHandler) RenderEntryEditPage(c *gin.Context) {
 		Path:       entry.Path,
 		Title:      entry.Title,
 		Body:       entry.Body,
-		Visibility: string(entry.Visibility),
-		UpdatedAt:  entry.UpdatedAt.Time.Format(time.RFC3339Nano),
+		Visibility: entry.Visibility,
+		UpdatedAt:  entry.Token,
 		InitJSON:   template.JS(jsonBytes),
 	}
 
@@ -206,12 +205,7 @@ func (h *AdminHandler) HandleShareTarget(c *gin.Context) {
 	path := now.Format("2006/01/02/150405")
 
 	// Create entry with body
-	_, err := h.queries.CreateEntryWithBody(ctx, admindb.CreateEntryWithBodyParams{
-		Path:  path,
-		Title: title,
-		Body:  body,
-	})
-	if err != nil {
+	if err := h.store.CreateEntry(ctx, path, title, body); err != nil {
 		slog.Error("failed to create shared entry",
 			slog.String("title", title),
 			slog.String("path", path),
@@ -235,8 +229,6 @@ func (h *AdminHandler) HandleShareTarget(c *gin.Context) {
 		}
 		return
 	}
-
-	h.updateEntryLinks(ctx, path)
 
 	slog.Info("created shared entry",
 		slog.String("title", title),
