@@ -1,18 +1,19 @@
 package public_test
 
 import (
-	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tokuhirom/blog4/internal/public"
 	"github.com/tokuhirom/blog4/internal/testutil"
 )
 
@@ -33,7 +34,7 @@ func TestPrivateEntryIsNeverShown(t *testing.T) {
 	_, err := db.Exec("INSERT INTO entry_link (src_path, dst_title) VALUES ('open', 'Hidden title')")
 	require.NoError(t, err)
 
-	for _, target := range []string{"/", "/entry/open", "/feed", "/search-index.json"} {
+	for _, target := range []string{"/", "/entry/open", "/feed", "/search?q=title"} {
 		t.Run(target, func(t *testing.T) {
 			res := get(handler, target)
 			require.Equal(t, http.StatusOK, res.Code)
@@ -129,21 +130,94 @@ func TestFeed(t *testing.T) {
 	assert.Equal(t, "/feed", old.Header().Get("Location"))
 }
 
-func TestSearchIndex(t *testing.T) {
+func TestSearch(t *testing.T) {
 	handler, db := testutil.NewApp(t, nil)
 	jst := time.FixedZone("Asia/Tokyo", 9*60*60)
-	testutil.InsertEntry(t, db, testutil.Entry{
-		Path: "entry", Title: "日本語", Body: "本文", Public: true,
-		PublishedAt: time.Date(2024, 1, 2, 0, 30, 0, 0, jst),
-	})
+	published := time.Date(2024, 1, 2, 0, 30, 0, 0, jst)
+	for i, e := range []testutil.Entry{
+		{Path: "body", Title: "Diary", Body: "記事を [[SQLite]] で検索 https://example.com/"},
+		{Path: "title", Title: "記事の書き方", Body: "x", Image: "https://example.com/a.png"},
+		{Path: "older", Title: "Memo", Body: "古い記事"},
+		{Path: "other", Title: "Other", Body: "nothing"},
+	} {
+		e.Public = true
+		e.PublishedAt = published.AddDate(0, 0, -i)
+		testutil.InsertEntry(t, db, e)
+	}
 
-	res := get(handler, "/search-index.json")
-	require.Equal(t, http.StatusOK, res.Code)
-	var index []public.SearchIndexEntry
-	require.NoError(t, json.Unmarshal(res.Body.Bytes(), &index))
-	assert.Equal(t, []public.SearchIndexEntry{
-		{Path: "entry", Title: "日本語", Body: "本文", PublishedAt: "2024-01-02(Tue)"},
-	}, index)
+	html := get(handler, "/search?q="+url.QueryEscape("記事")).Body.String()
+	// タイトルに含むものが先で、同点なら新しい順
+	assert.Equal(t, []string{"title", "body", "older"}, resultPaths(html))
+	assert.Contains(t, html, "記事を SQLite で検索")
+	assert.Contains(t, html, "2024-01-02(Tue)")
+	assert.Contains(t, html, `src="https://example.com/a.png"`)
+
+	assert.Equal(t, []string{"body"}, resultPaths(get(handler, "/search?q="+url.QueryEscape("sqlite 記事")).Body.String()))
+	assert.Contains(t, get(handler, "/search?q=zzz").Body.String(), "No results found")
+	assert.Contains(t, get(handler, "/search?q=+").Body.String(), "Enter keywords")
+}
+
+func resultPaths(html string) []string {
+	var paths []string
+	for _, m := range regexp.MustCompile(`<a href="/entry/([^"]+)" class="card-link">`).FindAllStringSubmatch(html, -1) {
+		paths = append(paths, m[1])
+	}
+	return paths
+}
+
+func TestSearchPagination(t *testing.T) {
+	handler, db := testutil.NewApp(t, nil)
+	newest := time.Now().Add(-time.Hour)
+	for i := range 61 {
+		testutil.InsertEntry(t, db, testutil.Entry{
+			Path: fmt.Sprintf("entry-%02d", i), Title: fmt.Sprintf("Entry %02d", i), Body: "a&b",
+			Public: true, PublishedAt: newest.Add(-time.Duration(i) * time.Minute),
+		})
+	}
+	first := get(handler, "/search?q=a%26b").Body.String()
+	assert.Len(t, resultPaths(first), 60)
+	assert.Contains(t, first, `href="/search?q=a%26b&amp;page=2"`)
+	second := get(handler, "/search?q=a%26b&page=2").Body.String()
+	assert.Equal(t, []string{"entry-60"}, resultPaths(second))
+	assert.NotContains(t, second, "page=3")
+	assert.Equal(t, resultPaths(first), resultPaths(get(handler, "/search?q=a%26b&page=x").Body.String()))
+}
+
+// 検索の索引には非公開の記事と下書きも入っている。公開ページには、その有無もわからないようにする。
+func TestSearchNeverShowsPrivateContent(t *testing.T) {
+	handler, db := testutil.NewApp(t, nil)
+	testutil.InsertEntry(t, db, testutil.Entry{Path: "open", Title: "Open title", Body: "committed text", Public: true})
+	testutil.InsertEntry(t, db, testutil.Entry{Path: "hidden", Title: "Hidden title", Body: "hiddenbody", PublishedAt: time.Now().Add(-time.Hour)})
+	require.NoError(t, db.Store.CreateEntry(t.Context(), "draft", "Draft title", "draftbody"))
+	open, err := db.Store.GetEntry(t.Context(), "open")
+	require.NoError(t, err)
+	token, err := db.Store.UpdateBody(t.Context(), "open", "uncommitted text", open.Token)
+	require.NoError(t, err)
+	_, err = db.Store.UpdateTitle(t.Context(), "open", "Renamed title", token)
+	require.NoError(t, err)
+
+	// 前提: 管理画面の検索では、どれも見つかる
+	for _, query := range []string{"hiddenbody", "draftbody", "uncommitted", "Renamed"} {
+		list, err := db.Store.ListEntries(t.Context(), query, 10, 0)
+		require.NoError(t, err)
+		require.Len(t, list, 1, query)
+	}
+
+	nothing := get(handler, "/search?q=zzzz").Body.String()
+	for _, query := range []string{"hiddenbody", "Hidden", "draftbody", "Draft", "uncommitted", "Renamed"} {
+		res := get(handler, "/search?q="+query)
+		require.Equal(t, http.StatusOK, res.Code)
+		assert.Equal(t, nothing, strings.ReplaceAll(res.Body.String(), query, "zzzz"), query)
+	}
+
+	// 広い語でも、公開済みの版だけが出る
+	html := get(handler, "/search?q=t").Body.String()
+	assert.Equal(t, []string{"open"}, resultPaths(html))
+	assert.Contains(t, html, "Open title")
+	assert.Contains(t, html, "committed text")
+	for _, secret := range []string{"Hidden", "hiddenbody", "Draft", "draftbody", "uncommitted", "Renamed"} {
+		assert.NotContains(t, html, secret)
+	}
 }
 
 func TestSearchPageEscapesQuery(t *testing.T) {

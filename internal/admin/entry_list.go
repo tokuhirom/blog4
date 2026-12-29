@@ -1,19 +1,14 @@
 package admin
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"html/template"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/gin-gonic/gin"
-
-	"github.com/tokuhirom/blog4/internal/entryfile"
 )
 
 // entryListPageSize は一覧で一度に返す件数
@@ -34,19 +29,19 @@ type APIEntryList struct {
 	HasMore bool           `json:"has_more"`
 }
 
-// listEntries は query に一致する記事 (private 含む) を offset 件目から 1 ページ分返す。
-// 全件を読んでも十数ミリ秒なので、絞り込みは SQL ではなくここで行う。
+// listEntries は query に一致する記事 (private 含む) を offset 件目から 1 ページ分返す
 func (h *AdminHandler) listEntries(ctx context.Context, query string, offset int) (APIEntryList, error) {
-	entries, err := h.store.ListEntries(ctx)
+	// 続きがあるかを知るために 1 件多く読む
+	entries, err := h.store.ListEntries(ctx, query, entryListPageSize+1, offset)
 	if err != nil {
 		return APIEntryList{}, err
 	}
-	entries = searchEntries(entries, query)
-
-	start := min(offset, len(entries))
-	end := min(start+entryListPageSize, len(entries))
-	cards := make([]APIEntryCard, 0, end-start)
-	for _, e := range entries[start:end] {
+	hasMore := len(entries) > entryListPageSize
+	if hasMore {
+		entries = entries[:entryListPageSize]
+	}
+	cards := make([]APIEntryCard, 0, len(entries))
+	for _, e := range entries {
 		cards = append(cards, APIEntryCard{
 			Path:        e.Path,
 			Title:       e.Title,
@@ -55,52 +50,7 @@ func (h *AdminHandler) listEntries(ctx context.Context, query string, offset int
 			ImageURL:    e.Image,
 		})
 	}
-	return APIEntryList{Entries: cards, HasMore: end < len(entries)}, nil
-}
-
-// searchEntries は、空白で区切ったすべての語をタイトルか本文に含む記事を返す。大文字と小文字は区別しない。
-// タイトルに含むものを先に並べ、同点なら元の順を保つ。
-func searchEntries(entries []entryfile.PathEntry, query string) []entryfile.PathEntry {
-	terms := strings.Fields(strings.ToLower(query))
-	if len(terms) == 0 {
-		return entries
-	}
-
-	type match struct {
-		entry entryfile.PathEntry
-		score int
-	}
-	var matches []match
-	for _, e := range entries {
-		if score := searchScore(strings.ToLower(e.Title), strings.ToLower(e.Body), terms); score > 0 {
-			matches = append(matches, match{e, score})
-		}
-	}
-	slices.SortStableFunc(matches, func(a, b match) int { return cmp.Compare(b.score, a.score) })
-
-	found := make([]entryfile.PathEntry, 0, len(matches))
-	for _, m := range matches {
-		found = append(found, m.entry)
-	}
-	return found
-}
-
-// searchScore は、含まれない語があれば 0 を返す
-func searchScore(title, body string, terms []string) int {
-	score := 0
-	for _, term := range terms {
-		inTitle, inBody := strings.Contains(title, term), strings.Contains(body, term)
-		if !inTitle && !inBody {
-			return 0
-		}
-		if inTitle {
-			score += 10
-		}
-		if inBody {
-			score++
-		}
-	}
-	return score
+	return APIEntryList{Entries: cards, HasMore: hasMore}, nil
 }
 
 // APIListEntries は記事の一覧を 1 ページ分返す。q で検索し、offset で続きを取る。

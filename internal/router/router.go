@@ -68,7 +68,7 @@ func BuildRouter(cfg internal.Config, store *entrystore.Git, publicDB *sql.DB, s
 
 	// Setup public routes
 	publicQueries := publicdb.New(publicDB)
-	public.SetupPublicRoutes(r, publicQueries, &cfg)
+	public.SetupPublicRoutes(r, publicDB, publicQueries, &cfg)
 
 	return r, nil
 }

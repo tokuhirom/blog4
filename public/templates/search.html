@@ -79,10 +79,40 @@
 </div>
 <div class="wrapper">
     <div id="search-results">
-        <div class="search-result-info">Loading...</div>
+        {{if .Entries}}
+        <ul class="card-container">
+            {{range .Entries}}
+            <li class="card">
+                <a href="/entry/{{.Path}}" class="card-link">
+                    <div class="entry-head">
+                        <span class="entry-title">{{.Title}}</span>
+                    </div>
+                    {{if .ImageUrl}}
+                    <div>
+                        <img loading="lazy" src="{{.ImageUrl}}" class="entry-image" alt="{{.Title}}">
+                    </div>
+                    {{else}}
+                    <div class="entry-text-preview">{{.TextPreview}}</div>
+                    {{end}}
+                    <span class="published-date">{{.PublishedAt}}</span>
+                </a>
+            </li>
+            {{end}}
+        </ul>
+        {{else if .HasQuery}}
+        <div class="search-result-info">No results found. Try different keywords.</div>
+        {{else}}
+        <div class="search-result-info">Enter keywords to search entries.</div>
+        {{end}}
+        {{if or .HasPrev .HasNext}}
+        <div class="pager">
+            <div class="prev">{{if .HasPrev}}<a href="/search?q={{.Query}}&amp;page={{.Prev}}">Prev</a>{{else}}Prev{{end}}</div>
+            <div class="next">{{if .HasNext}}<a href="/search?q={{.Query}}&amp;page={{.Next}}">Next</a>{{else}}Next{{end}}</div>
+        </div>
+        {{end}}
     </div>
 </div>
-<script src="/static/search.js?1"></script>
+<script src="/static/search.js?2"></script>
 <footer>
     &copy; tokuhirom
 </footer>

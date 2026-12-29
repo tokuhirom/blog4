@@ -211,8 +211,7 @@ func (g *Git) tryCommit(ctx context.Context, w entryindex.Writer, path string) e
 // commitDeletion は、GitHub 側が変わっていても消す。消した内容は履歴に残る。
 func (g *Git) commitDeletion(ctx context.Context, w entryindex.Writer, s state, name string) error {
 	remove := func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "DELETE FROM draft WHERE path = ?", s.path)
-		return err
+		return deleteDraft(ctx, tx, s.path)
 	}
 	if s.fileSHA == "" && s.draft.sentSHA != "" {
 		// 応答を受け取れなかったコミットでファイルができているかもしれない
@@ -322,8 +321,7 @@ func (g *Git) Resolve(ctx context.Context, path string, keepDraft bool) error {
 				return ErrConflict // 別の画面で解消されている
 			}
 			if !keepDraft {
-				_, err := tx.ExecContext(ctx, "DELETE FROM draft WHERE path = ?", s.path)
-				return err
+				return deleteDraft(ctx, tx, s.path)
 			}
 			d := s.draft
 			d.baseSHA, d.sentSHA = s.fileSHA, ""

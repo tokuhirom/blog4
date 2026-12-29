@@ -217,61 +217,6 @@ func (q *Queries) GetRelatedEntries3(ctx context.Context, dstTitle string) ([]En
 	return items, nil
 }
 
-const listAllPublicEntries = `-- name: ListAllPublicEntries :many
-SELECT entry.path, entry.title, entry.body, entry.visibility, entry.format, entry.published_at, entry.last_edited_at, entry.created_at, entry.updated_at, entry_image.url image_url
-FROM entry
-    LEFT JOIN entry_image ON (entry.path = entry_image.path)
-WHERE visibility = 'public'
-ORDER BY published_at DESC
-`
-
-type ListAllPublicEntriesRow struct {
-	Path         string
-	Title        string
-	Body         string
-	Visibility   string
-	Format       string
-	PublishedAt  sql.NullTime
-	LastEditedAt sql.NullTime
-	CreatedAt    sql.NullTime
-	UpdatedAt    sql.NullTime
-	ImageUrl     sql.NullString
-}
-
-func (q *Queries) ListAllPublicEntries(ctx context.Context) ([]ListAllPublicEntriesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAllPublicEntries)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListAllPublicEntriesRow
-	for rows.Next() {
-		var i ListAllPublicEntriesRow
-		if err := rows.Scan(
-			&i.Path,
-			&i.Title,
-			&i.Body,
-			&i.Visibility,
-			&i.Format,
-			&i.PublishedAt,
-			&i.LastEditedAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.ImageUrl,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const searchEntries = `-- name: SearchEntries :many
 SELECT entry.path, entry.title, entry.body, entry.visibility, entry.format, entry.published_at, entry.last_edited_at, entry.created_at, entry.updated_at, entry_image.url image_url
 FROM entry

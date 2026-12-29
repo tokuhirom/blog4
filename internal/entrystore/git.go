@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -197,7 +196,14 @@ func (g *Git) saveDraft(ctx context.Context, tx *sql.Tx, d *draft) error {
 	if err != nil {
 		return fmt.Errorf("failed to save draft of %s: %w", d.path, err)
 	}
-	return nil
+	return entryindex.IndexDraft(ctx, tx, d.path, d.Title, d.Body)
+}
+
+func deleteDraft(ctx context.Context, tx *sql.Tx, path string) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM draft WHERE path = ?", path); err != nil {
+		return fmt.Errorf("failed to delete draft of %s: %w", path, err)
+	}
+	return entryindex.UnindexDraft(ctx, tx, path)
 }
 
 func (g *Git) localTime(t *time.Time) any {
@@ -285,47 +291,6 @@ func (g *Git) wakeUp() {
 	}
 }
 
-func (g *Git) ListEntries(ctx context.Context) ([]entryfile.PathEntry, error) {
-	// 2 つの問い合わせの間にコミットされると、記事が抜けたり重なったりする
-	tx, err := g.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, fmt.Errorf("failed to begin transaction: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	var list []entryfile.PathEntry
-	add := func(path string, e *entryfile.Entry) {
-		list = append(list, entryfile.PathEntry{Path: path, Entry: *e})
-	}
-	err = eachRow(ctx, tx, committedQuery+" WHERE entry.path NOT IN (SELECT path FROM draft WHERE pending = 1)", func(row scanner) error {
-		path, e, err := scanCommitted(row)
-		if err == nil {
-			add(path, e)
-		}
-		return err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to list entries: %w", err)
-	}
-	err = eachRow(ctx, tx, "SELECT "+draftColumns+" FROM draft WHERE pending = 1 AND deleted = 0", func(row scanner) error {
-		d, err := scanDraft(row)
-		if err == nil {
-			add(d.path, &d.Entry)
-		}
-		return err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to list drafts: %w", err)
-	}
-	slices.SortFunc(list, func(a, b entryfile.PathEntry) int {
-		if c := editedAt(b).Compare(editedAt(a)); c != 0 {
-			return c
-		}
-		return strings.Compare(b.Path, a.Path)
-	})
-	return list, nil
-}
-
 func eachRow(ctx context.Context, q querier, query string, f func(scanner) error, args ...any) error {
 	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -338,13 +303,6 @@ func eachRow(ctx context.Context, q querier, query string, f func(scanner) error
 		}
 	}
 	return rows.Err()
-}
-
-func editedAt(e entryfile.PathEntry) time.Time {
-	if e.LastEditedAt == nil {
-		return time.Time{}
-	}
-	return *e.LastEditedAt
 }
 
 func (g *Git) GetEntry(ctx context.Context, path string) (Entry, error) {

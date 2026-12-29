@@ -1,6 +1,7 @@
 package public
 
 import (
+	"database/sql"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -9,7 +10,7 @@ import (
 	"github.com/tokuhirom/blog4/internal"
 )
 
-func SetupPublicRoutes(r *gin.Engine, queries *publicdb.Queries, cfg *internal.Config) {
+func SetupPublicRoutes(r *gin.Engine, db *sql.DB, queries *publicdb.Queries, cfg *internal.Config) {
 	r.GET("/", func(c *gin.Context) {
 		RenderTopPage(c, queries)
 	})
@@ -24,10 +25,7 @@ func SetupPublicRoutes(r *gin.Engine, queries *publicdb.Queries, cfg *internal.C
 		RenderEntryPage(c, queries, cfg)
 	})
 	r.GET("/search", func(c *gin.Context) {
-		RenderSearchPage(c)
-	})
-	r.GET("/search-index.json", func(c *gin.Context) {
-		RenderSearchIndex(c, queries)
+		RenderSearchPage(c, db)
 	})
 	r.StaticFile("/static/main.css", "public/static/main.css")
 	r.StaticFile("/static/search.js", "public/static/search.js")
