@@ -11,10 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tokuhirom/blog4/db/admin/admindb"
 	"github.com/tokuhirom/blog4/internal/entryfile"
 	"github.com/tokuhirom/blog4/internal/entryindex"
-	"github.com/tokuhirom/blog4/internal/testutil/fakerepo"
+	"github.com/tokuhirom/blog4/internal/entryrepo/memrepo"
 )
 
 const (
@@ -25,7 +24,7 @@ const (
 type gitTest struct {
 	*Git
 	t         *testing.T
-	fake      *fakerepo.Repo
+	fake      *memrepo.Repo
 	clock     time.Time
 	published []string
 }
@@ -40,7 +39,7 @@ func newGitTest(t *testing.T, files map[string]string) *gitTest {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	location := time.FixedZone("Asia/Tokyo", 9*60*60)
-	fake := fakerepo.New(files)
+	fake := memrepo.New(files)
 	g := &gitTest{
 		Git:   NewGit(db, entryindex.NewSyncer(db, fake, location), fake, location),
 		t:     t,
@@ -166,13 +165,13 @@ func TestGitTokens(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalidToken)
 	_, err = g.UpdateBody(t.Context(), "missing", "x", first)
 	require.ErrorIs(t, err, ErrNotFound)
-	_, _, err = g.UpdateVisibility(t.Context(), entryPath, "public", first)
+	_, err = g.UpdateVisibility(t.Context(), entryPath, "public", first)
 	require.ErrorIs(t, err, ErrConflict)
 
 	var rejected *RejectedError
 	_, err = g.UpdateTitle(t.Context(), entryPath, "other", second)
 	require.ErrorAs(t, err, &rejected)
-	_, _, err = g.UpdateVisibility(t.Context(), entryPath, "unlisted", second)
+	_, err = g.UpdateVisibility(t.Context(), entryPath, "unlisted", second)
 	require.ErrorAs(t, err, &rejected)
 	assert.Equal(t, "new", g.entry().Body)
 }
@@ -189,7 +188,7 @@ func TestGitCreatePublishDelete(t *testing.T) {
 	require.Len(t, list, 1)
 	assert.Equal(t, "body", list[0].Body)
 
-	token, _, err = g.UpdateVisibility(t.Context(), entryPath, "public", token)
+	token, err = g.UpdateVisibility(t.Context(), entryPath, "public", token)
 	require.NoError(t, err)
 	assert.Equal(t, "body", g.publicBody(), "publishing does not wait")
 	assert.True(t, g.clock.Equal(*g.remote().PublishedAt))
@@ -198,16 +197,16 @@ func TestGitCreatePublishDelete(t *testing.T) {
 	assert.Equal(t, []string{entryPath}, g.published)
 
 	// 画像が決まっても、開いたままの画面の Token は使える
-	_, err = g.InsertEntryImage(t.Context(), admindb.InsertEntryImageParams{Path: entryPath, Url: sql.NullString{String: "https://example.com/a.png", Valid: true}})
+	err = g.SetEntryImage(t.Context(), entryPath, "https://example.com/a.png")
 	require.NoError(t, err)
 	g.tick(0)
 	assert.Equal(t, "https://example.com/a.png", g.remote().Image)
 	token = g.body("edited", token)
 
-	token, _, err = g.UpdateVisibility(t.Context(), entryPath, "private", token)
+	token, err = g.UpdateVisibility(t.Context(), entryPath, "private", token)
 	require.NoError(t, err)
 	assert.Empty(t, g.publicBody())
-	_, _, err = g.UpdateVisibility(t.Context(), entryPath, "public", token)
+	_, err = g.UpdateVisibility(t.Context(), entryPath, "public", token)
 	require.NoError(t, err)
 	assert.Equal(t, 12, g.remote().PublishedAt.Hour(), "published_at is kept")
 	assert.Equal(t, 30, g.remote().PublishedAt.Minute())
@@ -384,13 +383,13 @@ func TestGitDeleteWhileGitHubIsDown(t *testing.T) {
 
 func TestGitSessions(t *testing.T) {
 	g := newGitTest(t, nil)
-	require.NoError(t, g.CreateSession(t.Context(), admindb.CreateSessionParams{SessionID: "s", Username: "admin", ExpiresAt: g.clock.Add(time.Hour)}))
-	session, err := g.GetSession(t.Context(), "s")
+	require.NoError(t, g.CreateSession(t.Context(), "s", "admin", g.clock.Add(time.Hour)))
+	username, err := g.SessionUser(t.Context(), "s")
 	require.NoError(t, err)
-	assert.Equal(t, "admin", session.Username)
+	assert.Equal(t, "admin", username)
 	g.clock = g.clock.Add(time.Hour)
-	_, err = g.GetSession(t.Context(), "s")
-	require.ErrorIs(t, err, sql.ErrNoRows)
+	_, err = g.SessionUser(t.Context(), "s")
+	require.ErrorIs(t, err, ErrNotFound)
 }
 
 func TestGitWarnsAboutTokenExpiry(t *testing.T) {

@@ -83,7 +83,7 @@ export function App({ initData }) {
         // Coming back: the user may have just logged in again in another tab.
         const saveNow = () => saver.saveNow();
         const commitNow = () => {
-            if (initData.syncs) api.commitNow(initData.path);
+            api.commitNow(initData.path);
         };
         const handleVisibility = async () => {
             await saver.saveNow();
@@ -175,7 +175,7 @@ export function App({ initData }) {
         <div class="edit-container">
             <div class="edit-main">
                 <SaveProblem problem={state.saveProblem} />
-                {initData.syncs && <SyncStatus path={initData.path} onResolve={handleResolve} />}
+                <SyncStatus path={initData.path} onResolve={handleResolve} />
                 <TitleInput value={state.title} onChange={handleTitleChange} />
                 <BodyEditor
                     initialBody={initData.body}

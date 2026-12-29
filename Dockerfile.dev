@@ -1,7 +1,7 @@
 FROM golang:1.27.0-trixie
 
 # Install dependencies
-RUN apt-get update && apt-get install -y tzdata mariadb-client openssl ca-certificates && \
+RUN apt-get update && apt-get install -y tzdata ca-certificates && \
     rm -rf /var/lib/apt/lists/*
 
 # Install air for hot-reload

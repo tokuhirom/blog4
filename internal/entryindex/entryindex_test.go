@@ -4,27 +4,19 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tokuhirom/blog4/db/admin/admindb"
 	"github.com/tokuhirom/blog4/db/public/publicdb"
-	"github.com/tokuhirom/blog4/internal"
 	"github.com/tokuhirom/blog4/internal/entryfile"
 	"github.com/tokuhirom/blog4/internal/entryindex"
 	"github.com/tokuhirom/blog4/internal/entryrepo"
-	"github.com/tokuhirom/blog4/internal/public"
-	"github.com/tokuhirom/blog4/internal/testutil"
 )
 
 var jst = time.FixedZone("Asia/Tokyo", 9*60*60)
@@ -107,9 +99,9 @@ func TestSyncLoadsOnlyChanges(t *testing.T) {
 	require.NoError(t, syncer.Sync(t.Context()))
 	assert.Equal(t, []string{"entries/a.md", "entries/c.md"}, source.read)
 	assert.Equal(t, map[string]string{"a": "A2", "c": "C"}, titles(t, db))
-	links, err := admindb.New(db).ListAllEntryLinks(t.Context())
-	require.NoError(t, err)
-	assert.Empty(t, links)
+	var links int
+	require.NoError(t, db.QueryRow("SELECT COUNT(*) FROM entry_link").Scan(&links))
+	assert.Zero(t, links)
 
 	source.read = nil
 	require.NoError(t, syncer.Sync(t.Context()))
@@ -148,74 +140,16 @@ func TestSyncKeepsPreviousVersionOfBrokenFiles(t *testing.T) {
 	assert.Equal(t, map[string]string{"a": "A", "b": "D", "c": "c"}, titles(t, db))
 }
 
-func TestStart(t *testing.T) {
+func TestLoad(t *testing.T) {
 	_, source, syncer := newSyncer(t)
 	source.err = errors.New("GitHub is down")
-	require.Error(t, syncer.Start(t.Context()), "there is nothing to show yet")
+	require.Error(t, syncer.Load(t.Context()), "there is nothing to show yet")
 
 	source.err = nil
 	source.set("a", file("A", ""))
-	require.NoError(t, syncer.Start(t.Context()))
+	require.NoError(t, syncer.Load(t.Context()))
 	source.err = errors.New("GitHub is down")
-	require.NoError(t, syncer.Start(t.Context()), "the previous copy can be shown")
-}
-
-// 同じ記事なら、DB から表示しても SQLite から表示しても同じページになる
-func TestPublicPagesMatchDatabase(t *testing.T) {
-	handler, db := testutil.NewApp(t, nil)
-	base := time.Date(2026, 1, 1, 0, 30, 0, 0, jst)
-	for i, entry := range []testutil.Entry{
-		{Path: "2026/01/01/003000", Title: "最初の記事", Body: "**本文** [[LINKED page]] [asin:B000000000:detail]", Public: true},
-		{Path: "linked", Title: "Linked Page", Body: "[[最初の記事]]\r\n\r\n<b>html</b>", Public: true},
-		{Path: "alone", Title: "単独", Body: "x", Public: true},
-		{Path: "draft", Title: "下書き", Body: "[[最初の記事]]"},
-	} {
-		entry.UpdatedAt = base.Add(time.Duration(i) * time.Hour)
-		if entry.Public {
-			entry.PublishedAt = entry.UpdatedAt
-		}
-		testutil.InsertEntry(t, db, entry)
-	}
-	for _, query := range []string{
-		"INSERT INTO entry_image (path, url) VALUES ('linked', 'https://example.com/a.png')",
-		"INSERT INTO entry_link (src_path, dst_title) VALUES ('2026/01/01/003000', 'LINKED page'), ('linked', '最初の記事'), ('draft', '最初の記事')",
-	} {
-		_, err := db.Exec(query)
-		require.NoError(t, err)
-	}
-
-	files, _, err := entryfile.Load(t.Context(), admindb.New(db))
-	require.NoError(t, err)
-	index, source, syncer := newSyncer(t)
-	for name, content := range files {
-		source.files[name] = string(content)
-	}
-	source.commit = 1
-	require.NoError(t, syncer.Sync(t.Context()))
-	for _, d := range []*sql.DB{db, index} {
-		_, err := d.Exec("INSERT INTO amazon_cache (asin, title, link) VALUES ('B000000000', '商品', 'https://example.com/')")
-		require.NoError(t, err)
-	}
-	indexed := gin.New()
-	public.SetupPublicRoutes(indexed, publicdb.New(index), &internal.Config{
-		LocalDev: true, SiteBaseUrl: "https://blog.example.com", SiteName: "test blog",
-	})
-
-	for _, target := range []string{
-		"/", "/feed", "/search-index.json", "/entry/2026/01/01/003000", "/entry/linked", "/entry/LINKED", "/entry/alone", "/entry/draft",
-	} {
-		t.Run(target, func(t *testing.T) {
-			want, got := httptest.NewRecorder(), httptest.NewRecorder()
-			handler.ServeHTTP(want, httptest.NewRequest(http.MethodGet, target, nil))
-			indexed.ServeHTTP(got, httptest.NewRequest(http.MethodGet, target, nil))
-			assert.Equal(t, want.Code, got.Code)
-			assert.Equal(t, want.Body.String(), got.Body.String())
-			if target != "/entry/draft" {
-				assert.Equal(t, http.StatusOK, got.Code)
-				assert.False(t, strings.Contains(got.Body.String(), "下書き"))
-			}
-		})
-	}
+	require.NoError(t, syncer.Load(t.Context()), "the previous copy can be shown")
 }
 
 func TestAddAmazonProducts(t *testing.T) {
@@ -228,9 +162,11 @@ func TestAddAmazonProducts(t *testing.T) {
 		{ASIN: "B1", Title: &title, Link: "https://example.com/1"},
 		{ASIN: "B2", Link: "https://example.com/2"},
 	}))
-	products, err := admindb.New(db).ListAmazonCache(t.Context())
+	queries := publicdb.New(db)
+	product, err := queries.GetAsin(t.Context(), "B1")
 	require.NoError(t, err)
-	require.Len(t, products, 2)
-	assert.Equal(t, newTitle, products[0].Title.String)
-	assert.False(t, products[1].Title.Valid)
+	assert.Equal(t, newTitle, product.Title.String)
+	product, err = queries.GetAsin(t.Context(), "B2")
+	require.NoError(t, err)
+	assert.False(t, product.Title.Valid)
 }

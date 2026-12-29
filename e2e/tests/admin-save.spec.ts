@@ -36,8 +36,6 @@ test('admin save: body can be saved after publishing', async ({ page }) => {
     await published;
     await expect(page.getByText('View Public Page')).toBeVisible();
 
-    // updated_at は秒単位なので、秒が変わってから保存する
-    await page.waitForTimeout(1100);
     const bodySaved = saved(page, 'body');
     await type(page, ' fixed');
     await bodySaved;

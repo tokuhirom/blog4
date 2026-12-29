@@ -21,8 +21,8 @@ import (
 )
 
 // BuildRouter builds the application's router. The admin pages use store. Public pages read
-// publicDB, which is either the MySQL database or the SQLite copy of the entry repository.
-func BuildRouter(cfg internal.Config, store entrystore.Store, publicDB *sql.DB, sobsClient *sobs.SobsClient) (*gin.Engine, error) {
+// publicDB, the SQLite copy of the entry repository.
+func BuildRouter(cfg internal.Config, store *entrystore.Git, publicDB *sql.DB, sobsClient *sobs.SobsClient) (*gin.Engine, error) {
 	// Validate admin config
 	if cfg.AdminUser == "" {
 		slog.Warn("AdminUser is not set")

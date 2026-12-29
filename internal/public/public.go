@@ -83,8 +83,8 @@ func RenderTopPage(c *gin.Context, queries *publicdb.Queries) {
 	offset := (page - 1) * entriesPerPage
 
 	entries, err := queries.SearchEntries(c.Request.Context(), publicdb.SearchEntriesParams{
-		Limit:  int32(entriesPerPage + 1),
-		Offset: int32(offset),
+		Limit:  int64(entriesPerPage + 1),
+		Offset: int64(offset),
 	})
 	if err != nil {
 		slog.Error("failed to search entries", slog.Int("page", page), slog.Any("error", err))

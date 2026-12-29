@@ -1,7 +1,7 @@
 -- 記事リポジトリの写しと、管理画面の作業データ。
 -- draft より前の表はすべて作り直せる。draft はコミットするまでここにしかないが、
 -- 数分でコミットされるので、バックアップはしない。
--- 列は db/init/01-schema.sql にそろえ、db/public のクエリをそのまま使う。
+-- db/admin と db/public のクエリのコードも、このファイルから生成する。
 
 CREATE TABLE IF NOT EXISTS entry
 (

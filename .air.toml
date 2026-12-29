@@ -7,7 +7,7 @@ tmp_dir = "tmp"
   bin = "./tmp/main"
   cmd = "go build -buildvcs=false -o ./tmp/main ./cmd/blog4"
   delay = 1000
-  exclude_dir = ["tmp", "vendor", "testdata", "web", "node_modules", "db/init"]
+  exclude_dir = ["tmp", "vendor", "testdata", "web", "node_modules"]
   exclude_file = []
   exclude_regex = ["_test.go"]
   exclude_unchanged = false

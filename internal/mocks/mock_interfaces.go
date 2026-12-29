@@ -10,12 +10,11 @@
 package mocks
 
 import (
-	"context"
-	"database/sql"
-	"reflect"
+	context "context"
+	sql "database/sql"
+	reflect "reflect"
 
-	"github.com/tokuhirom/blog4/db/admin/admindb"
-	"go.uber.org/mock/gomock"
+	gomock "go.uber.org/mock/gomock"
 )
 
 // MockEntryImageStore is a mock of EntryImageStore interface.
@@ -57,32 +56,16 @@ func (mr *MockEntryImageStoreMockRecorder) GetAmazonImageUrlByAsin(ctx, asin any
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAmazonImageUrlByAsin", reflect.TypeOf((*MockEntryImageStore)(nil).GetAmazonImageUrlByAsin), ctx, asin)
 }
 
-// GetEntryImageNotProcessedEntries mocks base method.
-func (m *MockEntryImageStore) GetEntryImageNotProcessedEntries(ctx context.Context) ([]admindb.Entry, error) {
+// SetEntryImage mocks base method.
+func (m *MockEntryImageStore) SetEntryImage(ctx context.Context, path, url string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetEntryImageNotProcessedEntries", ctx)
-	ret0, _ := ret[0].([]admindb.Entry)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
+	ret := m.ctrl.Call(m, "SetEntryImage", ctx, path, url)
+	ret0, _ := ret[0].(error)
+	return ret0
 }
 
-// GetEntryImageNotProcessedEntries indicates an expected call of GetEntryImageNotProcessedEntries.
-func (mr *MockEntryImageStoreMockRecorder) GetEntryImageNotProcessedEntries(ctx any) *gomock.Call {
+// SetEntryImage indicates an expected call of SetEntryImage.
+func (mr *MockEntryImageStoreMockRecorder) SetEntryImage(ctx, path, url any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetEntryImageNotProcessedEntries", reflect.TypeOf((*MockEntryImageStore)(nil).GetEntryImageNotProcessedEntries), ctx)
-}
-
-// InsertEntryImage mocks base method.
-func (m *MockEntryImageStore) InsertEntryImage(ctx context.Context, params admindb.InsertEntryImageParams) (int64, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "InsertEntryImage", ctx, params)
-	ret0, _ := ret[0].(int64)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// InsertEntryImage indicates an expected call of InsertEntryImage.
-func (mr *MockEntryImageStoreMockRecorder) InsertEntryImage(ctx, params any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertEntryImage", reflect.TypeOf((*MockEntryImageStore)(nil).InsertEntryImage), ctx, params)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetEntryImage", reflect.TypeOf((*MockEntryImageStore)(nil).SetEntryImage), ctx, path, url)
 }

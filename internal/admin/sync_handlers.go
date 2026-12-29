@@ -14,11 +14,11 @@ type APIResolveConflictRequest struct {
 	Keep string `json:"keep"`
 }
 
-// setupSyncRoutes は、記事を GitHub に反映するときだけ使う API を登録する
-func setupSyncRoutes(group *gin.RouterGroup, syncer entrystore.Syncer) {
+// setupSyncRoutes は、GitHub への反映状況を扱う API を登録する
+func setupSyncRoutes(group *gin.RouterGroup, store *entrystore.Git) {
 	group.GET("/api/entries/sync", func(c *gin.Context) {
 		path := getEntryPath(c)
-		status, err := syncer.SyncStatus(c.Request.Context(), path)
+		status, err := store.SyncStatus(c.Request.Context(), path)
 		if err != nil {
 			respondStoreError(c, "get sync status", path, err)
 			return
@@ -27,7 +27,7 @@ func setupSyncRoutes(group *gin.RouterGroup, syncer entrystore.Syncer) {
 	})
 	group.POST("/api/entries/sync", func(c *gin.Context) {
 		path := getEntryPath(c)
-		if err := syncer.CommitNow(c.Request.Context(), path); err != nil {
+		if err := store.CommitNow(c.Request.Context(), path); err != nil {
 			respondStoreError(c, "start sync", path, err)
 			return
 		}
@@ -40,14 +40,14 @@ func setupSyncRoutes(group *gin.RouterGroup, syncer entrystore.Syncer) {
 			c.JSON(http.StatusBadRequest, APIResponse{Error: "Invalid request body"})
 			return
 		}
-		if err := syncer.Resolve(c.Request.Context(), path, req.Keep == "draft"); err != nil {
+		if err := store.Resolve(c.Request.Context(), path, req.Keep == "draft"); err != nil {
 			respondStoreError(c, "resolve conflict", path, err)
 			return
 		}
 		c.JSON(http.StatusOK, APIResponse{OK: true})
 	})
 	group.GET("/api/sync-problems", func(c *gin.Context) {
-		problems, err := syncer.Problems(c.Request.Context())
+		problems, err := store.Problems(c.Request.Context())
 		if err != nil {
 			respondStoreError(c, "list sync problems", "", err)
 			return

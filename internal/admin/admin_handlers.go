@@ -18,25 +18,21 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/tokuhirom/blog4/internal/entrystore"
-	"github.com/tokuhirom/blog4/internal/ogimage"
 	"github.com/tokuhirom/blog4/internal/sobs"
-	"github.com/tokuhirom/blog4/internal/websub"
 )
 
 // AdminHandler handles admin pages and JSON APIs
 type AdminHandler struct {
-	store                entrystore.Store
+	store                *entrystore.Git
 	sobsClient           *sobs.SobsClient
 	adminUser            string
 	adminPassword        string
 	isSecure             bool
 	s3AttachmentsBaseUrl string
-	ogImageService       *ogimage.Service
-	feedNotifier         *websub.Notifier
 }
 
 // NewAdminHandler creates a new AdminHandler
-func NewAdminHandler(store entrystore.Store, sobsClient *sobs.SobsClient, adminUser, adminPassword string, isSecure bool, s3AttachmentsBaseUrl string, ogImageService *ogimage.Service) *AdminHandler {
+func NewAdminHandler(store *entrystore.Git, sobsClient *sobs.SobsClient, adminUser, adminPassword string, isSecure bool, s3AttachmentsBaseUrl string) *AdminHandler {
 	return &AdminHandler{
 		store:                store,
 		sobsClient:           sobsClient,
@@ -44,7 +40,6 @@ func NewAdminHandler(store entrystore.Store, sobsClient *sobs.SobsClient, adminU
 		adminPassword:        adminPassword,
 		isSecure:             isSecure,
 		s3AttachmentsBaseUrl: s3AttachmentsBaseUrl,
-		ogImageService:       ogImageService,
 	}
 }
 
@@ -137,9 +132,6 @@ func (h *AdminHandler) RenderEntryEditPage(c *gin.Context) {
 		"body":       entry.Body,
 		"visibility": entry.Visibility,
 		"updated_at": entry.Token,
-	}
-	if _, ok := h.store.(entrystore.Syncer); ok {
-		initData["syncs"] = "true" // saved edits still have to reach GitHub
 	}
 	jsonBytes, err := json.Marshal(initData)
 	if err != nil {

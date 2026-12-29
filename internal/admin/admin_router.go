@@ -1,8 +1,6 @@
 package admin
 
 import (
-	"context"
-	"database/sql"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -14,7 +12,6 @@ import (
 	"github.com/tokuhirom/blog4/internal/entrystore"
 	"github.com/tokuhirom/blog4/internal/ogimage"
 	"github.com/tokuhirom/blog4/internal/sobs"
-	"github.com/tokuhirom/blog4/internal/websub"
 )
 
 // NoCacheMiddleware sets Cache-Control headers to prevent caching of dynamic content
@@ -56,7 +53,7 @@ func abortUnauthenticated(c *gin.Context) {
 }
 
 // GinSessionMiddleware validates session and redirects to login if needed
-func GinSessionMiddleware(store entrystore.Store) gin.HandlerFunc {
+func GinSessionMiddleware(store *entrystore.Git) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Skip authentication for login routes, static files, PWA files
 		path := c.Request.URL.Path
@@ -79,9 +76,9 @@ func GinSessionMiddleware(store entrystore.Store) gin.HandlerFunc {
 		}
 
 		// Validate session
-		session, err := store.GetSession(c.Request.Context(), sessionID)
+		username, err := store.SessionUser(c.Request.Context(), sessionID)
 		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
+			if errors.Is(err, entrystore.ErrNotFound) {
 				slog.Info("Invalid session", slog.String("sessionID", sessionID))
 				abortUnauthenticated(c)
 				return
@@ -92,16 +89,8 @@ func GinSessionMiddleware(store entrystore.Store) gin.HandlerFunc {
 			return
 		}
 
-		// Update last accessed time in background
-		go func() {
-			ctx := context.Background()
-			if err := store.UpdateSessionLastAccessed(ctx, sessionID); err != nil {
-				slog.Error("Failed to update session last accessed", slog.String("error", err.Error()))
-			}
-		}()
-
 		// Add username to gin context
-		c.Set("username", session.Username)
+		c.Set("username", username)
 		c.Next()
 	}
 }
@@ -122,13 +111,8 @@ func NewOGImageService(cfg internal.Config, sobsClient *sobs.SobsClient, store o
 }
 
 // SetupAdminRoutes configures admin routes on the given router group
-func SetupAdminRoutes(adminGroup *gin.RouterGroup, store entrystore.Store, sobsClient *sobs.SobsClient, cfg internal.Config) {
-	ogImageService := NewOGImageService(cfg, sobsClient, store)
-
-	// Create handler
-	handler := NewAdminHandler(store, sobsClient, cfg.AdminUser, cfg.AdminPassword, !cfg.LocalDev, cfg.S3AttachmentsBaseUrl, ogImageService)
-
-	handler.feedNotifier = websub.NewNotifier(cfg.GetHubUrls(), cfg.GetFeedUrl())
+func SetupAdminRoutes(adminGroup *gin.RouterGroup, store *entrystore.Git, sobsClient *sobs.SobsClient, cfg internal.Config) {
+	handler := NewAdminHandler(store, sobsClient, cfg.AdminUser, cfg.AdminPassword, !cfg.LocalDev, cfg.S3AttachmentsBaseUrl)
 
 	// Login page (no session middleware needed)
 	adminGroup.GET("/login", handler.RenderLoginPage)
@@ -172,16 +156,11 @@ func SetupAdminRoutes(adminGroup *gin.RouterGroup, store entrystore.Store, sobsC
 	adminGroup.POST("/api/entries/preview", handler.APIPreviewMarkdown)
 	adminGroup.POST("/api/entries/upload", handler.UploadEntryImage)
 
-	switch store := store.(type) {
-	case *entrystore.Database:
-		setupPushRoutes(adminGroup, cfg, store.Queries)
-	case entrystore.Syncer:
-		setupSyncRoutes(adminGroup, store)
-		// The repository is the source now: pushing the database would overwrite it
-		adminGroup.GET("/push-entries", func(c *gin.Context) {
-			c.Redirect(http.StatusFound, "https://github.com/"+cfg.EntriesGitHubRepo)
-		})
-	}
+	setupSyncRoutes(adminGroup, store)
+
+	adminGroup.GET("/repository", func(c *gin.Context) {
+		c.Redirect(http.StatusFound, "https://github.com/"+cfg.EntriesGitHubRepo)
+	})
 
 	// Static files
 	adminGroup.Static("/static", "admin/static/")

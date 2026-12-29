@@ -54,8 +54,10 @@ type Repository interface {
 	TokenExpiry() *time.Time
 }
 
-// Git は GitHub の記事リポジトリを正本とする Store。
-// 編集はまず SQLite の下書きに保存し、Run が少し遅れてコミットする。
+// Git は管理画面が使う操作。編集はまず SQLite の下書きに保存し、Run が少し遅れてコミットする。
+//
+// 更新系は、保存後の Token を返す。token が古ければ ErrConflict を返すが、保存したい値がすでに
+// 入っていれば成功とする。応答を受け取れなかった保存を、クライアントがやり直すことがあるため。
 type Git struct {
 	db       *sql.DB
 	syncer   *entryindex.Syncer
@@ -71,11 +73,6 @@ type Git struct {
 	// OnPublish は、公開された記事の画像の生成と更新通知をする。published_at が入った後に呼ぶ。
 	OnPublish func(ctx context.Context, path string)
 }
-
-var (
-	_ Store  = (*Git)(nil)
-	_ Syncer = (*Git)(nil)
-)
 
 // NewGit creates a new Git. db は entryindex.Open で開いたもの。
 func NewGit(db *sql.DB, syncer *entryindex.Syncer, repo Repository, location *time.Location) *Git {
@@ -223,13 +220,6 @@ func timePointer(t sql.NullTime) *time.Time {
 	return &t.Time
 }
 
-func nullTime(t *time.Time) sql.NullTime {
-	if t == nil {
-		return sql.NullTime{}
-	}
-	return sql.NullTime{Time: *t, Valid: true}
-}
-
 const committedQuery = `SELECT entry.path, title, body, visibility, format, published_at, last_edited_at, entry.created_at,
 	COALESCE(entry_image.url, '')
 	FROM entry LEFT JOIN entry_image ON (entry.path = entry_image.path)`
@@ -295,7 +285,7 @@ func (g *Git) wakeUp() {
 	}
 }
 
-func (g *Git) ListEntries(ctx context.Context) ([]admindb.AdminListAllEntriesRow, error) {
+func (g *Git) ListEntries(ctx context.Context) ([]entryfile.PathEntry, error) {
 	// 2 つの問い合わせの間にコミットされると、記事が抜けたり重なったりする
 	tx, err := g.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -303,9 +293,9 @@ func (g *Git) ListEntries(ctx context.Context) ([]admindb.AdminListAllEntriesRow
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var list []admindb.AdminListAllEntriesRow
+	var list []entryfile.PathEntry
 	add := func(path string, e *entryfile.Entry) {
-		list = append(list, admindb.AdminListAllEntriesRow(toRow(path, e)))
+		list = append(list, entryfile.PathEntry{Path: path, Entry: *e})
 	}
 	err = eachRow(ctx, tx, committedQuery+" WHERE entry.path NOT IN (SELECT path FROM draft WHERE pending = 1)", func(row scanner) error {
 		path, e, err := scanCommitted(row)
@@ -327,8 +317,8 @@ func (g *Git) ListEntries(ctx context.Context) ([]admindb.AdminListAllEntriesRow
 	if err != nil {
 		return nil, fmt.Errorf("failed to list drafts: %w", err)
 	}
-	slices.SortFunc(list, func(a, b admindb.AdminListAllEntriesRow) int {
-		if c := b.LastEditedAt.Time.Compare(a.LastEditedAt.Time); c != 0 {
+	slices.SortFunc(list, func(a, b entryfile.PathEntry) int {
+		if c := editedAt(b).Compare(editedAt(a)); c != 0 {
 			return c
 		}
 		return strings.Compare(b.Path, a.Path)
@@ -350,19 +340,11 @@ func eachRow(ctx context.Context, q querier, query string, f func(scanner) error
 	return rows.Err()
 }
 
-func toRow(path string, e *entryfile.Entry) admindb.AdminGetEntryByPathRow {
-	return admindb.AdminGetEntryByPathRow{
-		Path:         path,
-		Title:        e.Title,
-		Body:         e.Body,
-		Visibility:   admindb.EntryVisibility(e.Visibility),
-		Format:       admindb.EntryFormat(e.Format),
-		PublishedAt:  nullTime(e.PublishedAt),
-		LastEditedAt: nullTime(e.LastEditedAt),
-		CreatedAt:    nullTime(e.CreatedAt),
-		UpdatedAt:    nullTime(e.LastEditedAt),
-		ImageUrl:     sql.NullString{String: e.Image, Valid: e.Image != ""},
+func editedAt(e entryfile.PathEntry) time.Time {
+	if e.LastEditedAt == nil {
+		return time.Time{}
 	}
+	return *e.LastEditedAt
 }
 
 func (g *Git) GetEntry(ctx context.Context, path string) (Entry, error) {
@@ -455,10 +437,10 @@ func (g *Git) UpdateBody(ctx context.Context, path, body, token string) (string,
 }
 
 // UpdateVisibility はコミットまで済ませてから戻る。GitHub に書き込めなくても、変更は下書きに残り、
-// 後で自動的にコミットされる。画像の生成と更新通知は Run がするので、published は常に false。
-func (g *Git) UpdateVisibility(ctx context.Context, path, visibility, token string) (string, bool, error) {
+// 後で自動的にコミットされる。画像の生成と更新通知は Run がする。
+func (g *Git) UpdateVisibility(ctx context.Context, path, visibility, token string) (string, error) {
 	if visibility != entryfile.VisibilityPublic && visibility != entryfile.VisibilityPrivate {
-		return "", false, &RejectedError{Message: "公開設定の値が正しくありません。"}
+		return "", &RejectedError{Message: "公開設定の値が正しくありません。"}
 	}
 	newToken, err := g.edit(ctx, path, token, false, func(e *entryfile.Entry) {
 		if visibility == entryfile.VisibilityPublic && e.Visibility != visibility && e.PublishedAt == nil {
@@ -467,12 +449,12 @@ func (g *Git) UpdateVisibility(ctx context.Context, path, visibility, token stri
 		e.Visibility = visibility
 	}, 0)
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	if err := g.commit(ctx, path); err != nil {
 		slog.Error("failed to commit visibility, will retry", slog.String("path", path), slog.Any("error", err))
 	}
-	return newToken, false, nil
+	return newToken, nil
 }
 
 // edit は利用者の編集を下書きに保存し、新しい Token を返す。
@@ -595,74 +577,52 @@ func (g *Git) DeleteEntry(ctx context.Context, path string) error {
 	return nil
 }
 
-func (g *Git) AdminGetEntryByPath(ctx context.Context, path string) (admindb.AdminGetEntryByPathRow, error) {
+// FindEntry は、まだコミットしていない編集も含めた最新の内容を返す
+func (g *Git) FindEntry(ctx context.Context, path string) (entryfile.PathEntry, error) {
 	s, err := g.load(ctx, g.db, path)
 	if err != nil {
-		return admindb.AdminGetEntryByPathRow{}, err
+		return entryfile.PathEntry{}, err
 	}
 	e, _ := s.current()
 	if e == nil {
-		return admindb.AdminGetEntryByPathRow{}, sql.ErrNoRows
+		return entryfile.PathEntry{}, ErrNotFound
 	}
-	return toRow(s.path, e), nil
+	return entryfile.PathEntry{Path: s.path, Entry: *e}, nil
 }
 
-func (g *Git) GetEntryImageByPath(ctx context.Context, path string) (admindb.EntryImage, error) {
-	row, err := g.AdminGetEntryByPath(ctx, path)
-	if err != nil {
-		return admindb.EntryImage{}, err
-	}
-	if !row.ImageUrl.Valid {
-		return admindb.EntryImage{}, sql.ErrNoRows
-	}
-	return admindb.EntryImage{Path: row.Path, Url: row.ImageUrl}, nil
-}
-
-func (g *Git) InsertEntryImage(ctx context.Context, arg admindb.InsertEntryImageParams) (int64, error) {
-	if err := g.amend(ctx, arg.Path, func(e *entryfile.Entry) { e.Image = arg.Url.String }, 0); err != nil {
-		return 0, err
+func (g *Git) SetEntryImage(ctx context.Context, path, url string) error {
+	if err := g.amend(ctx, path, func(e *entryfile.Entry) { e.Image = url }, 0); err != nil {
+		return err
 	}
 	g.wakeUp()
-	return 1, nil
+	return nil
 }
 
-// DeleteEntryImageByPath は、続けて新しい画像を入れるときに 1 コミットで済むように、少し待ってコミットする
-func (g *Git) DeleteEntryImageByPath(ctx context.Context, path string) (int64, error) {
-	if err := g.amend(ctx, path, func(e *entryfile.Entry) { e.Image = "" }, idleDelay); err != nil {
-		return 0, err
-	}
-	return 1, nil
-}
-
-// GetEntryImageNotProcessedEntries は、まとめて画像を決める処理のためのもので、管理画面は使わない
-func (g *Git) GetEntryImageNotProcessedEntries(context.Context) ([]admindb.Entry, error) {
-	return nil, errors.ErrUnsupported
+// ClearEntryImage は、続けて新しい画像を入れるときに 1 コミットで済むように、少し待ってコミットする
+func (g *Git) ClearEntryImage(ctx context.Context, path string) error {
+	return g.amend(ctx, path, func(e *entryfile.Entry) { e.Image = "" }, idleDelay)
 }
 
 func (g *Git) GetAmazonImageUrlByAsin(ctx context.Context, asin string) (sql.NullString, error) {
 	return g.amazon.GetAmazonImageUrlByAsin(ctx, asin)
 }
 
-func (g *Git) CreateSession(ctx context.Context, arg admindb.CreateSessionParams) error {
+func (g *Git) CreateSession(ctx context.Context, sessionID, username string, expiresAt time.Time) error {
 	if _, err := g.db.ExecContext(ctx, "DELETE FROM admin_session WHERE expires_at_ms <= ?", g.now().UnixMilli()); err != nil {
 		return fmt.Errorf("failed to delete expired sessions: %w", err)
 	}
 	_, err := g.db.ExecContext(ctx, "INSERT INTO admin_session (session_id, username, expires_at_ms) VALUES (?, ?, ?)",
-		arg.SessionID, arg.Username, arg.ExpiresAt.UnixMilli())
+		sessionID, username, expiresAt.UnixMilli())
 	return err
 }
 
-func (g *Git) GetSession(ctx context.Context, sessionID string) (admindb.AdminSession, error) {
-	session := admindb.AdminSession{SessionID: sessionID}
-	var expiresAt int64
-	err := g.db.QueryRowContext(ctx, "SELECT username, expires_at_ms FROM admin_session WHERE session_id = ? AND expires_at_ms > ?",
-		sessionID, g.now().UnixMilli()).Scan(&session.Username, &expiresAt)
-	if err != nil {
-		return admindb.AdminSession{}, err
+// SessionUser はログインしている利用者の名前を返す。セッションがないか期限切れなら ErrNotFound を返す。
+func (g *Git) SessionUser(ctx context.Context, sessionID string) (string, error) {
+	var username string
+	err := g.db.QueryRowContext(ctx, "SELECT username FROM admin_session WHERE session_id = ? AND expires_at_ms > ?",
+		sessionID, g.now().UnixMilli()).Scan(&username)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
 	}
-	session.ExpiresAt = time.UnixMilli(expiresAt)
-	return session, nil
+	return username, err
 }
-
-// UpdateSessionLastAccessed does nothing: nothing reads the last access time.
-func (g *Git) UpdateSessionLastAccessed(context.Context, string) error { return nil }

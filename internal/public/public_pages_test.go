@@ -1,7 +1,6 @@
 package public_test
 
 import (
-	"database/sql"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -23,22 +22,16 @@ func get(handler http.Handler, target string) *httptest.ResponseRecorder {
 	return w
 }
 
-func link(t *testing.T, db *sql.DB, srcPath, dstTitle string) {
-	t.Helper()
-	_, err := db.Exec("INSERT INTO entry_link (src_path, dst_title) VALUES (?, ?)", srcPath, dstTitle)
-	require.NoError(t, err)
-}
-
 func TestPrivateEntryIsNeverShown(t *testing.T) {
 	handler, db := testutil.NewApp(t, nil)
 	testutil.InsertEntry(t, db, testutil.Entry{Path: "open", Title: "Open title", Body: "open body", Public: true})
 	// Unpublished after having been public, so published_at is set.
 	testutil.InsertEntry(t, db, testutil.Entry{
-		Path: "hidden", Title: "Hidden title", Body: "hidden body",
+		Path: "hidden", Title: "Hidden title", Body: "hidden body [[Open title]]",
 		PublishedAt: time.Now().Add(-2 * time.Hour),
 	})
-	link(t, db, "open", "Hidden title")
-	link(t, db, "hidden", "Open title")
+	_, err := db.Exec("INSERT INTO entry_link (src_path, dst_title) VALUES ('open', 'Hidden title')")
+	require.NoError(t, err)
 
 	for _, target := range []string{"/", "/entry/open", "/feed", "/search-index.json"} {
 		t.Run(target, func(t *testing.T) {
@@ -62,15 +55,11 @@ func TestPrivateEntryIsNeverShown(t *testing.T) {
 func TestEntryPage(t *testing.T) {
 	handler, db := testutil.NewApp(t, nil)
 	testutil.InsertEntry(t, db, testutil.Entry{
-		Path: "2024/01/02/030405", Title: "<Title> & more", Body: "**bold** [[Linked]]", Public: true,
+		Path: "2024/01/02/030405", Title: "<Title> & more", Body: "**bold** [[LINKED]]", Image: "https://example.com/a.png", Public: true,
 	})
 	testutil.InsertEntry(t, db, testutil.Entry{Path: "linked", Title: "Linked", Body: "x", Public: true})
-	testutil.InsertEntry(t, db, testutil.Entry{Path: "linking", Title: "Linking", Body: "x", Public: true})
+	testutil.InsertEntry(t, db, testutil.Entry{Path: "linking", Title: "Linking", Body: "[[<Title> & more]]", Public: true})
 	testutil.InsertEntry(t, db, testutil.Entry{Path: "unrelated", Title: "Unrelated", Body: "x", Public: true})
-	link(t, db, "2024/01/02/030405", "Linked")
-	link(t, db, "linking", "<Title> & more")
-	_, err := db.Exec("INSERT INTO entry_image (path, url) VALUES ('2024/01/02/030405', 'https://example.com/a.png')")
-	require.NoError(t, err)
 
 	res := get(handler, "/entry/2024/01/02/030405")
 	require.Equal(t, http.StatusOK, res.Code)

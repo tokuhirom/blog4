@@ -42,37 +42,6 @@ body {
     padding: 24px;
 }
 
-/* Push all entries to GitHub */
-.push-entries {
-    max-width: 800px;
-}
-
-.push-entries h1 {
-    margin-top: 0;
-    font-size: 24px;
-}
-
-.push-actions {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    max-width: 320px;
-}
-
-.push-actions .btn:disabled {
-    opacity: 0.4;
-    cursor: default;
-}
-
-#push-status {
-    white-space: pre-line;
-    overflow-wrap: anywhere;
-}
-
-#push-status.push-error {
-    color: #b71c1c;
-}
-
 /* Feedback messages */
 .feedback-success {
     padding: 12px 16px;
