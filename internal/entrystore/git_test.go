@@ -183,7 +183,7 @@ func TestGitCreatePublishDelete(t *testing.T) {
 	var rejected *RejectedError
 	require.ErrorAs(t, g.CreateEntry(t.Context(), "other", "新しい記事", ""), &rejected)
 	token := g.body("body", g.entry().Token)
-	list, err := g.ListEntries(t.Context())
+	list, err := g.ListEntries(t.Context(), "", 10, 0)
 	require.NoError(t, err)
 	require.Len(t, list, 1)
 	assert.Equal(t, "body", list[0].Body)
@@ -372,7 +372,7 @@ func TestGitDeleteWhileGitHubIsDown(t *testing.T) {
 	require.NoError(t, g.DeleteEntry(t.Context(), entryPath))
 	_, err := g.GetEntry(t.Context(), entryPath)
 	require.ErrorIs(t, err, ErrNotFound)
-	list, err := g.ListEntries(t.Context())
+	list, err := g.ListEntries(t.Context(), "", 10, 0)
 	require.NoError(t, err)
 	assert.Empty(t, list)
 

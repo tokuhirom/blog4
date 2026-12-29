@@ -96,6 +96,7 @@ make biome-fix    # Fix JavaScript files
 ### Entry Storage
 - Entries are files in the private repository `tokuhirom/blog4-entries`, which is the source of truth. See "Where entries are stored" in README.md
 - The server keeps a copy in SQLite (`ENTRIES_DB_PATH`, schema in `/internal/entryindex/schema.sql`). Only drafts and sessions exist nowhere else
+- Search on the admin pages and `/search` uses an FTS5 index of character pairs (`/internal/entryindex/search.go`, adr/002). It also holds private entries and drafts, so public queries must filter by `visibility`
 - `/internal/entryfile` parses and formats entry files, `/internal/entryrepo` talks to GitHub, `/internal/entryindex` loads the copy, `/internal/entrystore` handles drafts and commits
 - `/db/admin` and `/db/public` hold the SQLC queries. Write query files in ASCII only: SQLC's SQLite parser breaks on multibyte characters
 

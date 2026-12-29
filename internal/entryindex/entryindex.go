@@ -42,6 +42,10 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("failed to prepare %s: %w", path, err)
 	}
+	if err := rebuildSearch(ctx, db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	return db, nil
 }
 
@@ -344,7 +348,7 @@ func deleteEntry(ctx context.Context, tx *sql.Tx, name string) error {
 	if _, err := tx.ExecContext(ctx, "DELETE FROM entry WHERE path = ?", entryPath); err != nil {
 		return fmt.Errorf("failed to delete %s: %w", name, err)
 	}
-	return nil
+	return unindexDoc(ctx, tx, false, entryPath)
 }
 
 // replaceEntries は entries を保存する。ほかの記事とぶつかる記事があれば、何も変えずにそのファイル名を返す。
@@ -400,6 +404,9 @@ func (s *Syncer) insertEntry(ctx context.Context, tx *sql.Tx, name string, entry
 		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO entry_link (src_path, dst_title) VALUES (?, ?)", entryPath, title); err != nil {
 			return false, fmt.Errorf("failed to insert link of %s: %w", name, err)
 		}
+	}
+	if err := indexDoc(ctx, tx, false, entryPath, entry.Title, entry.Body); err != nil {
+		return false, err
 	}
 	return true, nil
 }

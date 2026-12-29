@@ -12,10 +12,10 @@ func TestSearchTemplate(t *testing.T) {
 	assert.NoError(t, err)
 	tmpl := string(b)
 
-	// 検索フォームの要素は残す (JS が submit を制御する)。
+	// 検索フォームの要素は残す。JS が動かなくても検索できる。
 	assert.Contains(t, tmpl, `<form class="search-form" action="/search" method="GET">`)
 	assert.Contains(t, tmpl, `name="q"`)
-	// クライアント検索 (search.js) が描画先とスクリプトを必要とする。
+	// 入力中の検索 (search.js) が差し替え先とスクリプトを必要とする。
 	assert.Contains(t, tmpl, `id="search-results"`)
 	assert.Contains(t, tmpl, `/static/search.js`)
 }
