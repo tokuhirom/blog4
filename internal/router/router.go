@@ -21,7 +21,9 @@ import (
 	"github.com/tokuhirom/blog4/internal/admin"
 )
 
-func BuildRouter(cfg internal.Config, sqlDB *sql.DB, sobsClient *sobs.SobsClient) (*gin.Engine, error) {
+// BuildRouter builds the application's router. Public pages read publicDB, which is either
+// sqlDB itself or the SQLite copy of the entry repository.
+func BuildRouter(cfg internal.Config, sqlDB, publicDB *sql.DB, sobsClient *sobs.SobsClient) (*gin.Engine, error) {
 	// Validate admin config
 	if cfg.AdminUser == "" {
 		slog.Warn("AdminUser is not set")
@@ -67,7 +69,7 @@ func BuildRouter(cfg internal.Config, sqlDB *sql.DB, sobsClient *sobs.SobsClient
 	admin.SetupAdminRoutes(adminGroup, adminQueries, entrylink.NewUpdater(sqlDB), sobsClient, cfg)
 
 	// Setup public routes
-	publicQueries := publicdb.New(sqlDB)
+	publicQueries := publicdb.New(publicDB)
 	public.SetupPublicRoutes(r, publicQueries, &cfg)
 
 	return r, nil

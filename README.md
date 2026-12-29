@@ -157,6 +157,12 @@ blog4 export-entries DIR
 - `ENTRIES_GITHUB_TOKEN`: a fine-grained personal access token limited to that repository, with read and write access to Contents.
 - `ENTRIES_GITHUB_BRANCH`: defaults to `main`.
 
+### Showing the entries in the repository
+
+Set `ENTRIES_DB_PATH` to a file path, along with the variables above, and public pages show the entries in the repository instead of those in the database. The server keeps a copy in that SQLite file and checks the repository every minute. The copy can be deleted at any time; it is loaded again on the next start.
+
+The admin pages still edit the database, so an edit does not appear on public pages until `push-entries` runs. Use this to compare the two versions, not in production yet.
+
 ## Deployment
 
 Pushes to `main` publish a Docker image to `ghcr.io/tokuhirom/blog4`, and the application runs on a VPS from that image. See `Dockerfile` for the build configuration.

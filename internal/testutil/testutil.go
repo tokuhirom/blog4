@@ -127,7 +127,7 @@ func NewApp(t *testing.T, configure func(*internal.Config)) (http.Handler, *sql.
 		cfg.S3AttachmentsBucketName, cfg.S3BackupBucketName, cfg.S3Endpoint, !cfg.LocalDev)
 	require.NoError(t, err)
 
-	handler, err := router.BuildRouter(cfg, db, sobsClient)
+	handler, err := router.BuildRouter(cfg, db, db, sobsClient)
 	require.NoError(t, err)
 	return handler, db
 }

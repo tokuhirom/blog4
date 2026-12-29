@@ -1,6 +1,8 @@
 package entryrepo
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -26,6 +28,7 @@ type fakeGitHub struct {
 	commits   map[string]string            // コミットの ID → tree の ID
 	head      string
 	treePosts int
+	blobGets  int
 }
 
 func newFakeGitHub(t *testing.T, files map[string]string) (*fakeGitHub, *Client) {
@@ -64,6 +67,27 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			entries = append(entries, treeEntry{Path: name, Type: "blob", SHA: blobSHA([]byte(content))})
 		}
 		reply(map[string]any{"tree": entries})
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/git/blobs/"):
+		f.blobGets++
+		for _, content := range f.files() {
+			if blobSHA([]byte(content)) == strings.TrimPrefix(path, "/git/blobs/") {
+				_, _ = w.Write([]byte(content))
+				return
+			}
+		}
+		w.WriteHeader(http.StatusNotFound)
+	case r.Method == http.MethodGet && path == "/tarball/"+f.head:
+		gz := gzip.NewWriter(w)
+		archive := tar.NewWriter(gz)
+		for name, content := range f.files() {
+			assert.NoError(f.t, archive.WriteHeader(&tar.Header{
+				Name: "owner-entries-abc/" + name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(content)),
+			}))
+			_, err := archive.Write([]byte(content))
+			assert.NoError(f.t, err)
+		}
+		assert.NoError(f.t, archive.Close())
+		assert.NoError(f.t, gz.Close())
 	case r.Method == http.MethodPost && path == "/git/trees":
 		f.treePosts++
 		var req struct {
@@ -194,4 +218,31 @@ func TestReplaceEntriesRefuses(t *testing.T) {
 func TestBlobSHAMatchesGit(t *testing.T) {
 	// printf 'hello\n' | git hash-object --stdin
 	assert.Equal(t, "ce013625030ba8dba906f756967f9e9ca394464a", blobSHA([]byte("hello\n")))
+}
+
+func TestReadEntries(t *testing.T) {
+	for name, tt := range map[string]struct{ count, blobGets int }{
+		"few files one by one":  {count: 3, blobGets: 3},
+		"many files at once":    {count: maxBlobRequests + 1, blobGets: 0},
+		"no files, no requests": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stored := map[string]string{"README.md": "readme"}
+			want := entryfile.Files{}
+			for i := range tt.count {
+				content := fmt.Sprintf("本文 %d\r\n", i)
+				stored[fmt.Sprintf("entries/a/%d.md", i)] = content
+				want[fmt.Sprintf("entries/a/%d.md", i)] = []byte(content)
+			}
+			fake, client := newFakeGitHub(t, stored)
+			commit, err := client.HeadCommit(t.Context())
+			require.NoError(t, err)
+			blobs, err := client.ListEntries(t.Context(), commit)
+			require.NoError(t, err)
+			files, err := client.ReadEntries(t.Context(), commit, blobs)
+			require.NoError(t, err)
+			assert.Equal(t, want, files)
+			assert.Equal(t, tt.blobGets, fake.blobGets)
+		})
+	}
 }

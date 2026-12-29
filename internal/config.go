@@ -50,6 +50,9 @@ type Config struct {
 	EntriesGitHubRepo   string `env:"ENTRIES_GITHUB_REPO"` // owner/name
 	EntriesGitHubBranch string `env:"ENTRIES_GITHUB_BRANCH" envDefault:"main"`
 	EntriesGitHubToken  string `env:"ENTRIES_GITHUB_TOKEN"`
+	// EntriesDBPath is the SQLite file that holds a copy of that repository. When it is set,
+	// public pages show the entries in the repository instead of those in the database.
+	EntriesDBPath string `env:"ENTRIES_DB_PATH"`
 
 	// OG image generation
 	OGImageEnabled  bool   `env:"OG_IMAGE_ENABLED" envDefault:"true"`
