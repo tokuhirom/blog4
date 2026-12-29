@@ -35,7 +35,10 @@ type Entry struct {
 	CreatedAt    *time.Time `yaml:"created_at,omitempty"`
 	PublishedAt  *time.Time `yaml:"published_at,omitempty"`
 	LastEditedAt *time.Time `yaml:"last_edited_at,omitempty"`
-	Body         string     `yaml:"-"`
+	// Image は一覧や OGP に使う画像の URL。自動生成した画像の URL は生成時刻で決まり、
+	// 記事からは作り直せないので、記事と一緒に持つ。
+	Image string `yaml:"image,omitempty"`
+	Body  string `yaml:"-"`
 }
 
 // Equal は 2 つの記事が同じ内容かを返す。日時は時刻として比べる。
@@ -44,6 +47,7 @@ func (e Entry) Equal(other Entry) bool {
 		e.Visibility == other.Visibility &&
 		e.Format == other.Format &&
 		e.Body == other.Body &&
+		e.Image == other.Image &&
 		sameTime(e.CreatedAt, other.CreatedAt) &&
 		sameTime(e.PublishedAt, other.PublishedAt) &&
 		sameTime(e.LastEditedAt, other.LastEditedAt)
