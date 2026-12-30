@@ -166,7 +166,7 @@ func (s state) baseOf(token string) string {
 }
 
 const draftColumns = `path, title, body, visibility, format, published_at, last_edited_at, created_at, image, deleted,
-	base_sha, sent_sha, token, version, pending, pending_since_ms, commit_at_ms, problem, problem_message`
+	base_sha, sent_sha, token, version, pending, pending_since_ms, commit_at_ms, problem, problem_message, ai_written`
 
 func scanDraft(row scanner) (*draft, error) {
 	var d draft
@@ -174,7 +174,7 @@ func scanDraft(row scanner) (*draft, error) {
 	var since int64
 	var commitAt sql.NullInt64
 	err := row.Scan(&d.path, &d.Title, &d.Body, &d.Visibility, &d.Format, &published, &edited, &created, &d.Image, &d.deleted,
-		&d.baseSHA, &d.sentSHA, &d.token, &d.version, &d.pending, &since, &commitAt, &d.problem, &d.problemMessage)
+		&d.baseSHA, &d.sentSHA, &d.token, &d.version, &d.pending, &since, &commitAt, &d.problem, &d.problemMessage, &d.AIWritten)
 	if err != nil {
 		return nil, err
 	}
@@ -192,10 +192,10 @@ func (g *Git) saveDraft(ctx context.Context, tx *sql.Tx, d *draft) error {
 	if d.commitAt != nil {
 		commitAt = d.commitAt.UnixMilli()
 	}
-	_, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO draft ("+draftColumns+") VALUES (?"+strings.Repeat(", ?", 18)+")",
+	_, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO draft ("+draftColumns+") VALUES (?"+strings.Repeat(", ?", 19)+")",
 		d.path, d.Title, d.Body, d.Visibility, d.Format,
 		g.localTime(d.PublishedAt), g.localTime(d.LastEditedAt), g.localTime(d.CreatedAt), d.Image, d.deleted,
-		d.baseSHA, d.sentSHA, d.token, d.version, d.pending, d.pendingSince.UnixMilli(), commitAt, d.problem, d.problemMessage)
+		d.baseSHA, d.sentSHA, d.token, d.version, d.pending, d.pendingSince.UnixMilli(), commitAt, d.problem, d.problemMessage, d.AIWritten)
 	if err != nil {
 		return fmt.Errorf("failed to save draft of %s: %w", d.path, err)
 	}
@@ -230,14 +230,14 @@ func timePointer(t sql.NullTime) *time.Time {
 }
 
 const committedQuery = `SELECT entry.path, title, body, visibility, format, published_at, last_edited_at, entry.created_at,
-	COALESCE(entry_image.url, '')
+	COALESCE(entry_image.url, ''), ai_written
 	FROM entry LEFT JOIN entry_image ON (entry.path = entry_image.path)`
 
 func scanCommitted(row scanner) (string, *entryfile.Entry, error) {
 	var path string
 	var e entryfile.Entry
 	var published, edited, created sql.NullTime
-	if err := row.Scan(&path, &e.Title, &e.Body, &e.Visibility, &e.Format, &published, &edited, &created, &e.Image); err != nil {
+	if err := row.Scan(&path, &e.Title, &e.Body, &e.Visibility, &e.Format, &published, &edited, &created, &e.Image, &e.AIWritten); err != nil {
 		return "", nil, err
 	}
 	e.PublishedAt, e.LastEditedAt, e.CreatedAt = timePointer(published), timePointer(edited), timePointer(created)
@@ -317,7 +317,7 @@ func (g *Git) GetEntry(ctx context.Context, path string) (Entry, error) {
 	if e == nil {
 		return Entry{}, ErrNotFound
 	}
-	return Entry{Path: s.path, Title: e.Title, Body: e.Body, Visibility: e.Visibility, Token: token}, nil
+	return Entry{Path: s.path, Title: e.Title, Body: e.Body, Visibility: e.Visibility, AIWritten: e.AIWritten, Token: token}, nil
 }
 
 func (g *Git) CreateEntry(ctx context.Context, path, title, body string) error {
@@ -395,6 +395,11 @@ func (g *Git) UpdateBody(ctx context.Context, path, body, token string) (string,
 			e.Body, e.LastEditedAt = body, g.entryTime()
 		}
 	}, idleDelay)
+}
+
+// UpdateAIWritten は、AI が書いた記事かどうかの印を変える。本文は変わらないので last_edited_at はそのままにする。
+func (g *Git) UpdateAIWritten(ctx context.Context, path string, aiWritten bool, token string) (string, error) {
+	return g.edit(ctx, path, token, false, func(e *entryfile.Entry) { e.AIWritten = aiWritten }, idleDelay)
 }
 
 // UpdateVisibility はコミットまで済ませてから戻る。GitHub に書き込めなくても、変更は下書きに残り、

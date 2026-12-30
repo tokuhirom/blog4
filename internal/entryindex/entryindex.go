@@ -42,11 +42,34 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("failed to prepare %s: %w", path, err)
 	}
+	if err := addMissingColumns(ctx, db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	if err := rebuildSearch(ctx, db); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
 	return db, nil
+}
+
+// addMissingColumns は、前の版が作ったファイルに、後から schema.sql に加えた列を足す。
+// CREATE TABLE IF NOT EXISTS は、すでにある表を変えないため。
+func addMissingColumns(ctx context.Context, db *sql.DB) error {
+	for _, table := range []string{"entry", "draft"} {
+		var exists bool
+		err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM pragma_table_info(?) WHERE name = 'ai_written')", table).Scan(&exists)
+		if err != nil {
+			return fmt.Errorf("failed to list columns of %s: %w", table, err)
+		}
+		if exists {
+			continue
+		}
+		if _, err := db.ExecContext(ctx, "ALTER TABLE "+table+" ADD COLUMN ai_written BOOLEAN NOT NULL DEFAULT FALSE"); err != nil {
+			return fmt.Errorf("failed to add ai_written to %s: %w", table, err)
+		}
+	}
+	return nil
 }
 
 // AddAmazonProducts は、まだない商品情報を加える。すでにあるものは、API から取り直した新しい情報かもしれないので変えない。
@@ -385,10 +408,11 @@ func (s *Syncer) replaceEntries(ctx context.Context, tx *sql.Tx, entries map[str
 func (s *Syncer) insertEntry(ctx context.Context, tx *sql.Tx, name string, entry entryfile.Entry) (bool, error) {
 	entryPath, _ := entryfile.EntryPath(name)
 	result, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO entry
-		(path, title, body, visibility, format, published_at, last_edited_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		(path, title, body, visibility, format, published_at, last_edited_at, created_at, updated_at, ai_written)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		entryPath, entry.Title, entry.Body, entry.Visibility, entry.Format,
-		s.localTime(entry.PublishedAt), s.localTime(entry.LastEditedAt), s.localTime(entry.CreatedAt), s.localTime(entry.LastEditedAt))
+		s.localTime(entry.PublishedAt), s.localTime(entry.LastEditedAt), s.localTime(entry.CreatedAt), s.localTime(entry.LastEditedAt),
+		entry.AIWritten)
 	if err != nil {
 		return false, fmt.Errorf("failed to insert %s: %w", name, err)
 	}

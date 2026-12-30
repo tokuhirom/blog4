@@ -109,11 +109,12 @@ func (h *AdminHandler) RenderEntryEditPage(c *gin.Context) {
 	}
 
 	// Build JSON data for Preact app
-	initData := map[string]string{
+	initData := map[string]any{
 		"path":       entry.Path,
 		"title":      entry.Title,
 		"body":       entry.Body,
 		"visibility": entry.Visibility,
+		"ai_written": entry.AIWritten,
 		"updated_at": entry.Token,
 	}
 	jsonBytes, err := json.Marshal(initData)

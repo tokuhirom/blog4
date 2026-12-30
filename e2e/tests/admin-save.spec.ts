@@ -144,3 +144,15 @@ test('admin save: leaving warns only while there are unsaved edits', async ({ pa
     await page.waitForURL('/admin/entries/search');
     expect(dialogs).toEqual(['beforeunload']);
 });
+
+test('admin save: the AI-written mark is kept after reload', async ({ page }) => {
+    await openNewEntry(page);
+    const mark = page.getByLabel('AI が書いた記事');
+    await expect(mark).not.toBeChecked();
+
+    const marked = saved(page, 'ai_written');
+    await mark.check();
+    await marked;
+    await page.reload();
+    await expect(mark).toBeChecked();
+});

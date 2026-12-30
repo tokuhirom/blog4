@@ -1,8 +1,9 @@
 import { SaveFeedback } from './SaveFeedback.jsx';
 import { VisibilityControl } from './VisibilityControl.jsx';
+import { AIWrittenControl } from './AIWrittenControl.jsx';
 import { ActionButtons } from './ActionButtons.jsx';
 
-export function Sidebar({ feedback, visibility, path, onVisibilityChange, onDelete, onRegenerateImage }) {
+export function Sidebar({ feedback, visibility, aiWritten, path, onVisibilityChange, onAIWrittenChange, onDelete, onRegenerateImage }) {
     return (
         <div class="edit-sidebar">
             <SaveFeedback feedback={feedback} />
@@ -14,6 +15,7 @@ export function Sidebar({ feedback, visibility, path, onVisibilityChange, onDele
                 </div>
             )}
             <VisibilityControl visibility={visibility} onVisibilityChange={onVisibilityChange} />
+            <AIWrittenControl aiWritten={aiWritten} onChange={onAIWrittenChange} />
             <ActionButtons onDelete={onDelete} onRegenerateImage={onRegenerateImage} />
         </div>
     );

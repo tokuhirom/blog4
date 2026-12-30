@@ -404,3 +404,29 @@ func TestGitWarnsAboutTokenExpiry(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, problems, 1)
 }
+
+func TestAIWrittenSurvivesEditing(t *testing.T) {
+	marked := "---\ntitle: A\nvisibility: private\nformat: mkdn\nai_written: true\n---\nbody"
+	g := newGitTest(t, map[string]string{fileName: marked})
+	entry, err := g.GetEntry(t.Context(), entryPath)
+	require.NoError(t, err)
+	assert.True(t, entry.AIWritten)
+
+	token, err := g.UpdateBody(t.Context(), entryPath, "edited", entry.Token)
+	require.NoError(t, err)
+	g.tick(idleDelay)
+	got, err := g.FindEntry(t.Context(), entryPath)
+	require.NoError(t, err)
+	assert.Equal(t, "edited", got.Body)
+	assert.True(t, got.AIWritten)
+	editedAt := got.LastEditedAt
+
+	g.tick(time.Hour)
+	_, err = g.UpdateAIWritten(t.Context(), entryPath, false, token)
+	require.NoError(t, err)
+	g.tick(idleDelay)
+	got, err = g.FindEntry(t.Context(), entryPath)
+	require.NoError(t, err)
+	assert.False(t, got.AIWritten)
+	assert.True(t, editedAt.Equal(*got.LastEditedAt))
+}

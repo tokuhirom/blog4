@@ -41,7 +41,9 @@ type Entry struct {
 	// Image は一覧や OGP に使う画像の URL。自動生成した画像の URL は生成時刻で決まり、
 	// 記事からは作り直せないので、記事と一緒に持つ。
 	Image string `yaml:"image,omitempty"`
-	Body  string `yaml:"-"`
+	// AIWritten は、本文を AI が書いた記事を表す。AI が訳した英語版も含む。
+	AIWritten bool   `yaml:"ai_written,omitempty"`
+	Body      string `yaml:"-"`
 }
 
 // PathEntry は記事と、そのパス
@@ -60,6 +62,7 @@ func (e Entry) Equal(other Entry) bool {
 		e.Format == other.Format &&
 		e.Body == other.Body &&
 		e.Image == other.Image &&
+		e.AIWritten == other.AIWritten &&
 		sameTime(e.CreatedAt, other.CreatedAt) &&
 		sameTime(e.PublishedAt, other.PublishedAt) &&
 		sameTime(e.LastEditedAt, other.LastEditedAt)

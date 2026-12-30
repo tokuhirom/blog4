@@ -154,6 +154,7 @@ func SetupAdminRoutes(adminGroup *gin.RouterGroup, store *entrystore.Git, sobsCl
 	adminGroup.PUT("/api/entries/title", handler.APIUpdateTitle)
 	adminGroup.PUT("/api/entries/body", handler.APIUpdateBody)
 	adminGroup.PUT("/api/entries/visibility", handler.APIUpdateVisibility)
+	adminGroup.PUT("/api/entries/ai_written", handler.APIUpdateAIWritten)
 	adminGroup.DELETE("/api/entries/delete", handler.APIDeleteEntry)
 	adminGroup.POST("/api/entries/image/regenerate", handler.APIRegenerateEntryImage)
 	adminGroup.POST("/api/entries/preview", handler.APIPreviewMarkdown)
