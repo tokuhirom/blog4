@@ -136,7 +136,9 @@ Preact-based admin interface with server-side rendering and JSON APIs:
 
 ### English Versions
 - The English version of the entry `X` is stored as the entry `X.en` (`entryfile.EnglishPath`). It has its own title, visibility and OG image
-- Both are shown at `/entry/X`. The language is chosen from `?lang=ja|en`, then the `lang` cookie (set by the switch links), then `Accept-Language` (`/internal/public/lang.go`). `/entry/X.en` redirects to `/entry/X?lang=en`
+- The URL alone decides the language, so that the pages could be served as static files: `/` and `/entry/X` are Japanese, `/en/` and `/en/entry/X` are English (`/internal/public/lang.go`). `/en/` lists only entries with an English version. Each page has its own canonical URL, with `hreflang` links between the two
+- On a Japanese URL, readers who prefer English (the `lang` cookie set by the switch links, then `Accept-Language`) get a 302 to the English URL. English URLs never redirect by preference. The old `?lang=ja|en` URLs and `/entry/X.en` get a 301
+- `/search` has one URL and shows titles in the reader's language
 - Public queries that list entries must exclude `path LIKE '%.en'`; use `localizeEntries` to show the English titles. The feed is Japanese only
 
 ### Wiki-Style Links

@@ -6,6 +6,18 @@ WHERE visibility = 'public' AND entry.path NOT LIKE '%.en'
 ORDER BY published_at DESC
 LIMIT ? OFFSET ?;
 
+-- name: ListEnglishEntries :many
+/* The path and the date are those of the original entry */
+SELECT original.path, english.title, english.body, original.published_at,
+    COALESCE(english_image.url, original_image.url, '') image_url
+FROM entry original
+    INNER JOIN entry english ON (english.path = original.path || '.en')
+    LEFT JOIN entry_image english_image ON (english_image.path = english.path)
+    LEFT JOIN entry_image original_image ON (original_image.path = original.path)
+WHERE original.visibility = 'public' AND english.visibility = 'public'
+ORDER BY original.published_at DESC
+LIMIT ? OFFSET ?;
+
 -- name: GetEntryByPath :one
 SELECT entry.*, entry_image.url image_url
 FROM entry

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/text/language"
@@ -22,20 +23,61 @@ const (
 
 // LangSwitch は言語の切り替えリンク (lang_switch.html) のデータ
 type LangSwitch struct {
-	Lang string
-	Path string
+	Lang        string
+	JapaneseURL string
+	EnglishURL  string
 }
 
-// readerLang は読者に見せる言語を返す。URL の lang、切り替えリンクで選んだ言語、Accept-Language の順に見る。
+// 言語は URL だけで決まる。日本語は / と /entry/X、英語は /en/ と /en/entry/X。
+
+func topURL(lang string) string {
+	if lang == langEnglish {
+		return "/en/"
+	}
+	return "/"
+}
+
+func entryURL(lang, path string) string {
+	return (&url.URL{Path: topURL(lang) + "entry/" + path}).String()
+}
+
+// readerLang は読者が読みたい言語を返す。切り替えリンクで選んだ言語、Accept-Language の順に見る。
 func readerLang(c *gin.Context) string {
 	c.Writer.Header().Add("Vary", "Accept-Language, Cookie")
-	if lang := c.Query("lang"); isLang(lang) {
-		return lang
-	}
 	if lang, err := c.Cookie(langCookie); err == nil && isLang(lang) {
 		return lang
 	}
 	return acceptedLang(c.Request.Header)
+}
+
+// redirectToLang は、読者を別の言語の URL へ転送したら true を返す。target は言語ごとの URL を返す関数。
+//
+// 言語を ?lang= で表していた頃の URL は、今の URL へ恒久的に転送する。
+// 日本語の URL を開いた読者に英語が合うなら、英語の URL へ一時的に転送する。英語の URL からは転送しない。
+// 検索エンジンのクローラーは Accept-Language を送らないので、どちらの URL もそのまま読める。
+func redirectToLang(c *gin.Context, lang string, target func(lang string) string) bool {
+	query := c.Request.URL.Query()
+	status := http.StatusFound
+	to := query.Get("lang")
+	switch {
+	case isLang(to):
+		status = http.StatusMovedPermanently
+		if to == langJapanese {
+			// 転送先で Accept-Language を見て英語に戻さないように、切り替えリンクと同じ Cookie を付ける
+			http.SetCookie(c.Writer, &http.Cookie{Name: langCookie, Value: to, Path: "/", MaxAge: 31536000, SameSite: http.SameSiteLaxMode})
+		}
+	case lang == langJapanese && readerLang(c) == langEnglish:
+		to = langEnglish
+	default:
+		return false
+	}
+	query.Del("lang")
+	location := target(to)
+	if len(query) > 0 {
+		location += "?" + query.Encode()
+	}
+	c.Redirect(status, location)
+	return true
 }
 
 func isLang(lang string) bool {
@@ -85,7 +127,7 @@ func englishVersions(ctx context.Context, queries *publicdb.Queries, paths []str
 	return versions, nil
 }
 
-// localizeEntries は、lang が英語なら、英語版のある記事の見出しを英語版のものに替える
+// localizeEntries は、lang が英語なら、英語版のある記事の見出しと URL を英語版のものに替える
 func localizeEntries(ctx context.Context, queries *publicdb.Queries, lang string, entries []EntryViewData) error {
 	if lang != langEnglish {
 		return nil
@@ -103,6 +145,7 @@ func localizeEntries(ctx context.Context, queries *publicdb.Queries, lang string
 		if !ok {
 			continue
 		}
+		entries[i].URL = entryURL(langEnglish, entries[i].Path)
 		entries[i].Title = version.Title
 		entries[i].TextPreview = summarizeEntry(version.Body, 100)
 		if version.ImageUrl.String != "" {

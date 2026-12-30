@@ -1,6 +1,12 @@
 {{define "lang_switch"}}
 <div class="lang-switch">
-    {{if eq .Lang "ja"}}<span aria-current="true">日本語</span>{{else}}<a href="{{.Path}}?lang=ja" hreflang="ja" lang="ja" onclick="document.cookie='lang=ja;path=/;max-age=31536000;samesite=lax'">日本語</a>{{end}}
-    {{if eq .Lang "en"}}<span aria-current="true">English</span>{{else}}<a href="{{.Path}}?lang=en" hreflang="en" lang="en" onclick="document.cookie='lang=en;path=/;max-age=31536000;samesite=lax'">English</a>{{end}}
+    {{if eq .Lang "ja"}}<span aria-current="true">日本語</span>{{else}}<a href="{{.JapaneseURL}}" hreflang="ja" lang="ja" onclick="document.cookie='lang=ja;path=/;max-age=31536000;samesite=lax'">日本語</a>{{end}}
+    {{if eq .Lang "en"}}<span aria-current="true">English</span>{{else}}<a href="{{.EnglishURL}}" hreflang="en" lang="en" onclick="document.cookie='lang=en;path=/;max-age=31536000;samesite=lax'">English</a>{{end}}
 </div>
+{{end}}
+
+{{define "lang_links"}}
+    <link rel="alternate" hreflang="ja" href="{{.JapaneseURL}}">
+    <link rel="alternate" hreflang="en" href="{{.EnglishURL}}">
+    <link rel="alternate" hreflang="x-default" href="{{.EnglishURL}}">
 {{end}}

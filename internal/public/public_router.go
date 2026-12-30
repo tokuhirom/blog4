@@ -12,7 +12,10 @@ import (
 
 func SetupPublicRoutes(r *gin.Engine, db *sql.DB, queries *publicdb.Queries, cfg *internal.Config) {
 	r.GET("/", func(c *gin.Context) {
-		RenderTopPage(c, queries)
+		RenderTopPage(c, queries, cfg, langJapanese)
+	})
+	r.GET("/en/", func(c *gin.Context) {
+		RenderTopPage(c, queries, cfg, langEnglish)
 	})
 	r.GET("/feed", func(c *gin.Context) {
 		RenderFeed(c, queries, cfg)
@@ -22,7 +25,10 @@ func SetupPublicRoutes(r *gin.Engine, db *sql.DB, queries *publicdb.Queries, cfg
 		c.Redirect(http.StatusMovedPermanently, "/feed")
 	})
 	r.GET("/entry/*filepath", func(c *gin.Context) {
-		RenderEntryPage(c, queries, cfg)
+		RenderEntryPage(c, queries, cfg, langJapanese)
+	})
+	r.GET("/en/entry/*filepath", func(c *gin.Context) {
+		RenderEntryPage(c, queries, cfg, langEnglish)
 	})
 	r.GET("/search", func(c *gin.Context) {
 		RenderSearchPage(c, db, queries)
