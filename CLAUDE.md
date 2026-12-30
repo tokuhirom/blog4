@@ -111,6 +111,7 @@ Preact-based admin interface with server-side rendering and JSON APIs:
 - `/admin/api/entries/title` - Update entry title (PUT)
 - `/admin/api/entries/body` - Update entry body (PUT)
 - `/admin/api/entries/visibility` - Update visibility (PUT)
+- `/admin/api/entries/ai_written` - Mark or unmark an entry as written by AI (PUT)
 - `/admin/api/entries/delete` - Delete entry (DELETE)
 - `/admin/api/entries/image/regenerate` - Regenerate OG image (POST)
 - `/admin/api/entries/upload` - Upload image (POST)

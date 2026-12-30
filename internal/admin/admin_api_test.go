@@ -123,14 +123,23 @@ func (c *client) count(query string, args ...any) int {
 
 var editDataRe = regexp.MustCompile(`(?s)<script[^>]*id="entry-edit-data"[^>]*>(.*?)</script>`)
 
+type editPageData struct {
+	Path       string `json:"path"`
+	Title      string `json:"title"`
+	Body       string `json:"body"`
+	Visibility string `json:"visibility"`
+	AIWritten  bool   `json:"ai_written"`
+	UpdatedAt  string `json:"updated_at"`
+}
+
 // openEditPage returns the data that the edit page hands to its Preact app.
-func (c *client) openEditPage(path string) map[string]string {
+func (c *client) openEditPage(path string) editPageData {
 	c.t.Helper()
 	res := c.get("/admin/entries/edit?path=" + url.QueryEscape(path))
 	require.Equal(c.t, http.StatusOK, res.Code)
 	m := editDataRe.FindStringSubmatch(res.Body.String())
 	require.NotNil(c.t, m, "edit page has no entry-edit-data")
-	var data map[string]string
+	var data editPageData
 	require.NoError(c.t, json.Unmarshal([]byte(m[1]), &data))
 	return data
 }
@@ -233,17 +242,17 @@ func TestSaveTitleAndBody(t *testing.T) {
 	other := c.stored("other")
 
 	page := c.openEditPage(path)
-	assert.Equal(t, path, page["path"])
-	assert.Equal(t, "Old title", page["title"])
-	assert.Equal(t, "old </script> body", page["body"])
-	assert.Equal(t, "private", page["visibility"])
+	assert.Equal(t, path, page.Path)
+	assert.Equal(t, "Old title", page.Title)
+	assert.Equal(t, "old </script> body", page.Body)
+	assert.Equal(t, "private", page.Visibility)
 
 	res := c.sendJSON(http.MethodPut, entryURL("title", path),
-		admin.APIUpdateTitleRequest{Title: "新しいタイトル", UpdatedAt: page["updated_at"]})
+		admin.APIUpdateTitleRequest{Title: "新しいタイトル", UpdatedAt: page.UpdatedAt})
 	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
 	saved := decode(t, res)
 	assert.True(t, saved.OK)
-	assert.NotEqual(t, page["updated_at"], saved.UpdatedAt)
+	assert.NotEqual(t, page.UpdatedAt, saved.UpdatedAt)
 
 	const body = "本文 🍣\n\n[[Other]]"
 	res = c.sendJSON(http.MethodPut, entryURL("body", path),
@@ -381,8 +390,8 @@ func TestCreateEntry(t *testing.T) {
 	assert.Equal(t, "/admin/entries/edit", redirect.Path)
 	path := redirect.Query().Get("path")
 	page := c.openEditPage(path)
-	assert.Equal(t, "新しい記事", page["title"])
-	assert.Empty(t, page["body"])
+	assert.Equal(t, "新しい記事", page.Title)
+	assert.Empty(t, page.Body)
 	assert.Equal(t, "private", c.stored(path).Visibility)
 }
 
@@ -556,4 +565,20 @@ func TestUploadImage(t *testing.T) {
 	assert.Equal(t, strings.TrimPrefix(got["url"], "https://attachments.example.com"), strings.TrimPrefix(obj.path, "/attachments"))
 	assert.Equal(t, "image/png", obj.contentType)
 	assert.Contains(t, obj.body, "png data")
+}
+
+func TestUpdateAIWritten(t *testing.T) {
+	c := newLoggedInClient(t, nil)
+	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "entry", Title: "Entry", Body: "x"})
+	set := func(body any) int {
+		return c.sendJSON(http.MethodPut, entryURL("ai_written", "entry"), body).Code
+	}
+	mark := true
+	require.Equal(t, http.StatusOK, set(admin.APIUpdateAIWrittenRequest{AIWritten: &mark, UpdatedAt: c.token("entry")}))
+	assert.True(t, c.stored("entry").AIWritten)
+	assert.True(t, c.openEditPage("entry").AIWritten)
+
+	// A request without the value must not clear the mark
+	assert.Equal(t, http.StatusBadRequest, set(admin.APIUpdateAIWrittenRequest{UpdatedAt: c.token("entry")}))
+	assert.True(t, c.stored("entry").AIWritten)
 }

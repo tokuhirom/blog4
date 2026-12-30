@@ -23,6 +23,7 @@ type Entry struct {
 	Title      string
 	Body       string
 	Visibility string
+	AIWritten  bool
 	Token      string
 }
 

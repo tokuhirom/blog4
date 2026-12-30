@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS entry
     published_at   DATETIME,
     last_edited_at DATETIME,
     created_at     DATETIME,
-    updated_at     DATETIME
+    updated_at     DATETIME,
+    ai_written     BOOLEAN                         NOT NULL DEFAULT FALSE
 );
 CREATE INDEX IF NOT EXISTS entry_published_at ON entry (published_at);
 
@@ -87,7 +88,8 @@ CREATE TABLE IF NOT EXISTS draft
     -- コミットする時刻。NULL なら、人が対処するまでコミットしない。
     commit_at_ms     INTEGER,
     problem          TEXT                            NOT NULL DEFAULT '',
-    problem_message  TEXT                            NOT NULL DEFAULT ''
+    problem_message  TEXT                            NOT NULL DEFAULT '',
+    ai_written       BOOLEAN                         NOT NULL DEFAULT FALSE
 );
 CREATE INDEX IF NOT EXISTS draft_commit_at ON draft (commit_at_ms) WHERE pending = 1;
 

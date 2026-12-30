@@ -170,3 +170,26 @@ func TestAddAmazonProducts(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, product.Title.Valid)
 }
+
+func TestOpenAddsColumnsToFileOfPreviousVersion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "entries.db")
+	db, err := entryindex.Open(t.Context(), path)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO entry (path, title, body, visibility, format) VALUES ('a', 'A', 'x', 'public', 'mkdn');
+		ALTER TABLE entry DROP COLUMN ai_written;
+		ALTER TABLE draft DROP COLUMN ai_written`)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+
+	// 2 回目は、すでに列がある
+	for range 2 {
+		db, err = entryindex.Open(t.Context(), path)
+		require.NoError(t, err)
+		var aiWritten bool
+		require.NoError(t, db.QueryRow("SELECT ai_written FROM entry WHERE path = 'a'").Scan(&aiWritten))
+		assert.False(t, aiWritten)
+		_, err = db.Exec("SELECT ai_written FROM draft")
+		require.NoError(t, err)
+		require.NoError(t, db.Close())
+	}
+}

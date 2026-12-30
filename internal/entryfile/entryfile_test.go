@@ -19,13 +19,26 @@ func TestMarshalWritesReadableFrontMatter(t *testing.T) {
 		"created_at: 2026-12-29T12:23:00+09:00\n---\n本文\n", string(data))
 }
 
+func TestAIWritten(t *testing.T) {
+	entry, err := Unmarshal([]byte("---\ntitle: x\nai_written: true\n---\nbody"))
+	require.NoError(t, err)
+	assert.True(t, entry.AIWritten)
+	data, err := Marshal(entry)
+	require.NoError(t, err)
+	assert.Equal(t, "---\ntitle: x\nvisibility: private\nformat: mkdn\nai_written: true\n---\nbody", string(data))
+
+	other := entry
+	other.AIWritten = false
+	assert.False(t, entry.Equal(other))
+}
+
 func TestRoundTrip(t *testing.T) {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.FixedZone("Asia/Tokyo", 9*60*60))
 	titles := []string{"普通", "a: b # c", "--- x", "'quoted\" ", " 前後の空白 ", "yes", "2026-01-01", "[[link]]", "改行\n---\nあり", "絵文字😀", "タブ\t"}
 	bodies := []string{"", "\n", "本文", "---\ntitle: x\n---\n", "\r\nCRLF\r\n", "\n\n先頭の空行", "末尾の空白  \n\n"}
 	for _, title := range titles {
 		for _, body := range bodies {
-			want := Entry{Title: title, Visibility: VisibilityPublic, Format: FormatHTML, PublishedAt: &at, Body: body}
+			want := Entry{Title: title, Visibility: VisibilityPublic, Format: FormatHTML, PublishedAt: &at, AIWritten: true, Body: body}
 			data, err := Marshal(want)
 			require.NoError(t, err)
 			got, err := Unmarshal(data)

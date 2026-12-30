@@ -2,7 +2,7 @@ const SAVE_TIMEOUT = 30000;
 
 /**
  * Update one field of an entry
- * @param {'title' | 'body' | 'visibility'} field
+ * @param {'title' | 'body' | 'visibility' | 'ai_written'} field
  * @param {string} updatedAt - updated_at returned by the previous update
  */
 export async function putEntry(path, field, value, updatedAt) {

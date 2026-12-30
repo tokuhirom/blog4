@@ -62,13 +62,16 @@ export class EntrySaver {
         return this.#enqueue(() => this.#drain());
     }
 
-    /** Saves pending edits first, so that what gets published is what the editor shows. */
-    updateVisibility(visibility) {
+    /**
+     * Saves pending edits first, so that what gets published is what the editor shows.
+     * @param {'visibility' | 'ai_written'} field
+     */
+    updateSetting(field, value) {
         return this.#enqueue(async () => {
             if (!(await this.#drain())) {
-                return { error: '保存できていない変更があるため、公開設定を変更していません。' };
+                return { error: '保存できていない変更があるため、設定を変更していません。' };
             }
-            const { status, data } = await putEntry(this.#path, 'visibility', visibility, this.#updatedAt);
+            const { status, data } = await putEntry(this.#path, field, value, this.#updatedAt);
             if (STOPPED.includes(status)) this.#stop(data.error);
             if (data.updated_at) this.#updatedAt = data.updated_at;
             return data;

@@ -16,6 +16,8 @@ function reducer(state, action) {
             return { ...state, body: action.value };
         case 'SET_VISIBILITY':
             return { ...state, visibility: action.value };
+        case 'SET_AI_WRITTEN':
+            return { ...state, aiWritten: action.value };
         case 'SET_SAVE_PROBLEM':
             return { ...state, saveProblem: action.value };
         case 'SET_FEEDBACK':
@@ -32,6 +34,7 @@ export function App({ initData }) {
         title: initData.title,
         body: initData.body,
         visibility: initData.visibility,
+        aiWritten: initData.ai_written,
         saveProblem: null,
         feedback: null,
     });
@@ -123,13 +126,25 @@ export function App({ initData }) {
 
     const handleVisibilityChange = useCallback(async (visibility) => {
         try {
-            const data = await saver.updateVisibility(visibility);
+            const data = await saver.updateSetting('visibility', visibility);
             if (handleApiResponse(data)) {
                 dispatch({ type: 'SET_VISIBILITY', value: visibility });
             }
         } catch (err) {
             showFeedback({ type: 'error', message: `Failed to update visibility: ${err.message}` });
         }
+    }, [saver, handleApiResponse, showFeedback]);
+
+    const handleAIWrittenChange = useCallback(async (aiWritten) => {
+        // Show the new state at once, and put it back if it could not be saved
+        dispatch({ type: 'SET_AI_WRITTEN', value: aiWritten });
+        let saved = false;
+        try {
+            saved = handleApiResponse(await saver.updateSetting('ai_written', aiWritten));
+        } catch (err) {
+            showFeedback({ type: 'error', message: `Failed to update the AI mark: ${err.message}` });
+        }
+        if (!saved) dispatch({ type: 'SET_AI_WRITTEN', value: !aiWritten });
     }, [saver, handleApiResponse, showFeedback]);
 
     const handleDelete = useCallback(async () => {
@@ -188,8 +203,10 @@ export function App({ initData }) {
             <Sidebar
                 feedback={state.feedback}
                 visibility={state.visibility}
+                aiWritten={state.aiWritten}
                 path={initData.path}
                 onVisibilityChange={handleVisibilityChange}
+                onAIWrittenChange={handleAIWrittenChange}
                 onDelete={handleDelete}
                 onRegenerateImage={handleRegenerateImage}
             />

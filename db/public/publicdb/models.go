@@ -26,4 +26,5 @@ type Entry struct {
 	LastEditedAt sql.NullTime
 	CreatedAt    sql.NullTime
 	UpdatedAt    sql.NullTime
+	AiWritten    bool
 }

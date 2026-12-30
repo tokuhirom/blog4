@@ -20,11 +20,11 @@ func TestEditsReachRepository(t *testing.T) {
 	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "entry", Title: "Title", Body: "old"})
 
 	page := c.openEditPage("entry")
-	res := c.sendJSON(http.MethodPut, entryURL("body", "entry"), admin.APIUpdateBodyRequest{Body: "new", UpdatedAt: page["updated_at"]})
+	res := c.sendJSON(http.MethodPut, entryURL("body", "entry"), admin.APIUpdateBodyRequest{Body: "new", UpdatedAt: page.UpdatedAt})
 	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
 	saved := decode(t, res)
 	assert.Equal(t, http.StatusConflict,
-		c.sendJSON(http.MethodPut, entryURL("body", "entry"), admin.APIUpdateBodyRequest{Body: "x", UpdatedAt: page["updated_at"]}).Code)
+		c.sendJSON(http.MethodPut, entryURL("body", "entry"), admin.APIUpdateBodyRequest{Body: "x", UpdatedAt: page.UpdatedAt}).Code)
 
 	var status entrystore.SyncStatus
 	require.NoError(t, json.Unmarshal(c.get(entryURL("sync", "entry")).Body.Bytes(), &status))

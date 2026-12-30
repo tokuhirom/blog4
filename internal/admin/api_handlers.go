@@ -34,6 +34,12 @@ type APIUpdateVisibilityRequest struct {
 	UpdatedAt  string `json:"updated_at"`
 }
 
+// APIUpdateAIWrittenRequest is the JSON request body for marking an entry as written by AI
+type APIUpdateAIWrittenRequest struct {
+	AIWritten *bool  `json:"ai_written"`
+	UpdatedAt string `json:"updated_at"`
+}
+
 // APIResponse is the standard JSON response
 type APIResponse struct {
 	OK        bool   `json:"ok"`
@@ -126,6 +132,24 @@ func (h *AdminHandler) APIUpdateVisibility(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, APIResponse{OK: true, UpdatedAt: updatedAt, Message: "Visibility updated to " + req.Visibility})
+}
+
+// APIUpdateAIWritten marks or unmarks the entry as written by AI and returns JSON
+func (h *AdminHandler) APIUpdateAIWritten(c *gin.Context) {
+	path := getEntryPath(c)
+
+	var req APIUpdateAIWrittenRequest
+	if err := c.ShouldBindJSON(&req); err != nil || req.AIWritten == nil {
+		c.JSON(http.StatusBadRequest, APIResponse{Error: "Invalid request body"})
+		return
+	}
+
+	updatedAt, err := h.store.UpdateAIWritten(c.Request.Context(), path, *req.AIWritten, req.UpdatedAt)
+	if err != nil {
+		respondStoreError(c, "update ai_written", path, err)
+		return
+	}
+	c.JSON(http.StatusOK, APIResponse{OK: true, UpdatedAt: updatedAt, Message: "AI-written mark updated!"})
 }
 
 // APIDeleteEntry deletes an entry and returns JSON

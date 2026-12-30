@@ -31,7 +31,7 @@ func (q *Queries) GetAsin(ctx context.Context, asin string) (AmazonCache, error)
 }
 
 const getEntriesByPaths = `-- name: GetEntriesByPaths :many
-SELECT entry.path, entry.title, entry.body, entry.visibility, entry.format, entry.published_at, entry.last_edited_at, entry.created_at, entry.updated_at, entry_image.url image_url
+SELECT entry.path, entry.title, entry.body, entry.visibility, entry.format, entry.published_at, entry.last_edited_at, entry.created_at, entry.updated_at, entry.ai_written, entry_image.url image_url
 FROM entry
     LEFT JOIN entry_image ON (entry.path = entry_image.path)
 WHERE entry.path IN (/*SLICE:paths*/?) AND visibility = 'public'
@@ -47,6 +47,7 @@ type GetEntriesByPathsRow struct {
 	LastEditedAt sql.NullTime
 	CreatedAt    sql.NullTime
 	UpdatedAt    sql.NullTime
+	AiWritten    bool
 	ImageUrl     sql.NullString
 }
 
@@ -79,6 +80,7 @@ func (q *Queries) GetEntriesByPaths(ctx context.Context, paths []string) ([]GetE
 			&i.LastEditedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AiWritten,
 			&i.ImageUrl,
 		); err != nil {
 			return nil, err
@@ -95,7 +97,7 @@ func (q *Queries) GetEntriesByPaths(ctx context.Context, paths []string) ([]GetE
 }
 
 const getEntryByPath = `-- name: GetEntryByPath :one
-SELECT entry.path, entry.title, entry.body, entry.visibility, entry.format, entry.published_at, entry.last_edited_at, entry.created_at, entry.updated_at, entry_image.url image_url
+SELECT entry.path, entry.title, entry.body, entry.visibility, entry.format, entry.published_at, entry.last_edited_at, entry.created_at, entry.updated_at, entry.ai_written, entry_image.url image_url
 FROM entry
     LEFT JOIN entry_image ON (entry.path = entry_image.path)
 WHERE entry.path = ? AND visibility = 'public'
@@ -111,6 +113,7 @@ type GetEntryByPathRow struct {
 	LastEditedAt sql.NullTime
 	CreatedAt    sql.NullTime
 	UpdatedAt    sql.NullTime
+	AiWritten    bool
 	ImageUrl     sql.NullString
 }
 
@@ -127,13 +130,14 @@ func (q *Queries) GetEntryByPath(ctx context.Context, path string) (GetEntryByPa
 		&i.LastEditedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AiWritten,
 		&i.ImageUrl,
 	)
 	return i, err
 }
 
 const getEntryByTitle = `-- name: GetEntryByTitle :one
-SELECT path, title, body, visibility, format, published_at, last_edited_at, created_at, updated_at
+SELECT path, title, body, visibility, format, published_at, last_edited_at, created_at, updated_at, ai_written
 FROM entry
 WHERE title = ? AND visibility = 'public'
 `
@@ -151,12 +155,13 @@ func (q *Queries) GetEntryByTitle(ctx context.Context, title string) (Entry, err
 		&i.LastEditedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AiWritten,
 	)
 	return i, err
 }
 
 const getRelatedEntries1 = `-- name: GetRelatedEntries1 :many
-SELECT dst_entry.path, dst_entry.title, dst_entry.body, dst_entry.visibility, dst_entry.format, dst_entry.published_at, dst_entry.last_edited_at, dst_entry.created_at, dst_entry.updated_at
+SELECT dst_entry.path, dst_entry.title, dst_entry.body, dst_entry.visibility, dst_entry.format, dst_entry.published_at, dst_entry.last_edited_at, dst_entry.created_at, dst_entry.updated_at, dst_entry.ai_written
 FROM entry dst_entry
          INNER JOIN entry_link ON (dst_entry.title = entry_link.dst_title)
 WHERE entry_link.src_path = ? AND dst_entry.visibility = 'public' AND dst_entry.path NOT LIKE '%.en'
@@ -182,6 +187,7 @@ func (q *Queries) GetRelatedEntries1(ctx context.Context, srcPath string) ([]Ent
 			&i.LastEditedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AiWritten,
 		); err != nil {
 			return nil, err
 		}
@@ -197,7 +203,7 @@ func (q *Queries) GetRelatedEntries1(ctx context.Context, srcPath string) ([]Ent
 }
 
 const getRelatedEntries2 = `-- name: GetRelatedEntries2 :many
-SELECT src_entry.path, src_entry.title, src_entry.body, src_entry.visibility, src_entry.format, src_entry.published_at, src_entry.last_edited_at, src_entry.created_at, src_entry.updated_at
+SELECT src_entry.path, src_entry.title, src_entry.body, src_entry.visibility, src_entry.format, src_entry.published_at, src_entry.last_edited_at, src_entry.created_at, src_entry.updated_at, src_entry.ai_written
 FROM entry src_entry
          INNER JOIN entry_link ON (src_entry.path = entry_link.src_path)
 WHERE entry_link.dst_title = ? AND src_entry.visibility = 'public' AND src_entry.path NOT LIKE '%.en'
@@ -223,6 +229,7 @@ func (q *Queries) GetRelatedEntries2(ctx context.Context, dstTitle string) ([]En
 			&i.LastEditedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AiWritten,
 		); err != nil {
 			return nil, err
 		}
@@ -238,7 +245,7 @@ func (q *Queries) GetRelatedEntries2(ctx context.Context, dstTitle string) ([]En
 }
 
 const getRelatedEntries3 = `-- name: GetRelatedEntries3 :many
-SELECT dst_entry.path, dst_entry.title, dst_entry.body, dst_entry.visibility, dst_entry.format, dst_entry.published_at, dst_entry.last_edited_at, dst_entry.created_at, dst_entry.updated_at
+SELECT dst_entry.path, dst_entry.title, dst_entry.body, dst_entry.visibility, dst_entry.format, dst_entry.published_at, dst_entry.last_edited_at, dst_entry.created_at, dst_entry.updated_at, dst_entry.ai_written
 FROM entry dst_entry
          INNER JOIN entry_link ON (dst_entry.title = entry_link.dst_title)
 WHERE entry_link.src_path IN (SELECT src_entry.title
@@ -268,6 +275,7 @@ func (q *Queries) GetRelatedEntries3(ctx context.Context, dstTitle string) ([]En
 			&i.LastEditedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AiWritten,
 		); err != nil {
 			return nil, err
 		}
@@ -338,7 +346,7 @@ func (q *Queries) ListEnglishEntries(ctx context.Context, arg ListEnglishEntries
 }
 
 const searchEntries = `-- name: SearchEntries :many
-SELECT entry.path, entry.title, entry.body, entry.visibility, entry.format, entry.published_at, entry.last_edited_at, entry.created_at, entry.updated_at, entry_image.url image_url
+SELECT entry.path, entry.title, entry.body, entry.visibility, entry.format, entry.published_at, entry.last_edited_at, entry.created_at, entry.updated_at, entry.ai_written, entry_image.url image_url
 FROM entry
     LEFT JOIN entry_image ON (entry.path = entry_image.path)
 WHERE visibility = 'public' AND entry.path NOT LIKE '%.en'
@@ -361,6 +369,7 @@ type SearchEntriesRow struct {
 	LastEditedAt sql.NullTime
 	CreatedAt    sql.NullTime
 	UpdatedAt    sql.NullTime
+	AiWritten    bool
 	ImageUrl     sql.NullString
 }
 
@@ -383,6 +392,7 @@ func (q *Queries) SearchEntries(ctx context.Context, arg SearchEntriesParams) ([
 			&i.LastEditedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AiWritten,
 			&i.ImageUrl,
 		); err != nil {
 			return nil, err
