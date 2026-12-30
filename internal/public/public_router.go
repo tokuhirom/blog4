@@ -25,7 +25,7 @@ func SetupPublicRoutes(r *gin.Engine, db *sql.DB, queries *publicdb.Queries, cfg
 		RenderEntryPage(c, queries, cfg)
 	})
 	r.GET("/search", func(c *gin.Context) {
-		RenderSearchPage(c, db)
+		RenderSearchPage(c, db, queries)
 	})
 	r.StaticFile("/static/main.css", "public/static/main.css")
 	r.StaticFile("/static/search.js", "public/static/search.js")

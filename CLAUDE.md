@@ -134,6 +134,11 @@ Preact-based admin interface with server-side rendering and JSON APIs:
 
 ## Key Features Implementation
 
+### English Versions
+- The English version of the entry `X` is stored as the entry `X.en` (`entryfile.EnglishPath`). It has its own title, visibility and OG image
+- Both are shown at `/entry/X`. The language is chosen from `?lang=ja|en`, then the `lang` cookie (set by the switch links), then `Accept-Language` (`/internal/public/lang.go`). `/entry/X.en` redirects to `/entry/X?lang=en`
+- Public queries that list entries must exclude `path LIKE '%.en'`; use `localizeEntries` to show the English titles. The feed is Japanese only
+
 ### Wiki-Style Links
 - Pattern: `[[Entry Title]]` in markdown
 - Processed by `/markdown/wiki_link.go`

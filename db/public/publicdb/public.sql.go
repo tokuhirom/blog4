@@ -8,6 +8,7 @@ package publicdb
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
 const getAsin = `-- name: GetAsin :one
@@ -27,6 +28,70 @@ func (q *Queries) GetAsin(ctx context.Context, asin string) (AmazonCache, error)
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const getEntriesByPaths = `-- name: GetEntriesByPaths :many
+SELECT entry.path, entry.title, entry.body, entry.visibility, entry.format, entry.published_at, entry.last_edited_at, entry.created_at, entry.updated_at, entry_image.url image_url
+FROM entry
+    LEFT JOIN entry_image ON (entry.path = entry_image.path)
+WHERE entry.path IN (/*SLICE:paths*/?) AND visibility = 'public'
+`
+
+type GetEntriesByPathsRow struct {
+	Path         string
+	Title        string
+	Body         string
+	Visibility   string
+	Format       string
+	PublishedAt  sql.NullTime
+	LastEditedAt sql.NullTime
+	CreatedAt    sql.NullTime
+	UpdatedAt    sql.NullTime
+	ImageUrl     sql.NullString
+}
+
+func (q *Queries) GetEntriesByPaths(ctx context.Context, paths []string) ([]GetEntriesByPathsRow, error) {
+	query := getEntriesByPaths
+	var queryParams []interface{}
+	if len(paths) > 0 {
+		for _, v := range paths {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:paths*/?", strings.Repeat(",?", len(paths))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:paths*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetEntriesByPathsRow
+	for rows.Next() {
+		var i GetEntriesByPathsRow
+		if err := rows.Scan(
+			&i.Path,
+			&i.Title,
+			&i.Body,
+			&i.Visibility,
+			&i.Format,
+			&i.PublishedAt,
+			&i.LastEditedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ImageUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getEntryByPath = `-- name: GetEntryByPath :one
@@ -94,7 +159,7 @@ const getRelatedEntries1 = `-- name: GetRelatedEntries1 :many
 SELECT dst_entry.path, dst_entry.title, dst_entry.body, dst_entry.visibility, dst_entry.format, dst_entry.published_at, dst_entry.last_edited_at, dst_entry.created_at, dst_entry.updated_at
 FROM entry dst_entry
          INNER JOIN entry_link ON (dst_entry.title = entry_link.dst_title)
-WHERE entry_link.src_path = ? AND dst_entry.visibility = 'public'
+WHERE entry_link.src_path = ? AND dst_entry.visibility = 'public' AND dst_entry.path NOT LIKE '%.en'
 `
 
 // Entries that this entry links to
@@ -135,7 +200,7 @@ const getRelatedEntries2 = `-- name: GetRelatedEntries2 :many
 SELECT src_entry.path, src_entry.title, src_entry.body, src_entry.visibility, src_entry.format, src_entry.published_at, src_entry.last_edited_at, src_entry.created_at, src_entry.updated_at
 FROM entry src_entry
          INNER JOIN entry_link ON (src_entry.path = entry_link.src_path)
-WHERE entry_link.dst_title = ? AND src_entry.visibility = 'public'
+WHERE entry_link.dst_title = ? AND src_entry.visibility = 'public' AND src_entry.path NOT LIKE '%.en'
 `
 
 // Entries that link to this entry
@@ -180,7 +245,7 @@ WHERE entry_link.src_path IN (SELECT src_entry.title
                               FROM entry src_entry
                                        INNER JOIN entry_link ON (src_entry.title = entry_link.src_path)
                               WHERE entry_link.dst_title = ?)
-    AND dst_entry.visibility = 'public'
+    AND dst_entry.visibility = 'public' AND dst_entry.path NOT LIKE '%.en'
 `
 
 // Entries linked from the entries that link to this entry
@@ -221,7 +286,7 @@ const searchEntries = `-- name: SearchEntries :many
 SELECT entry.path, entry.title, entry.body, entry.visibility, entry.format, entry.published_at, entry.last_edited_at, entry.created_at, entry.updated_at, entry_image.url image_url
 FROM entry
     LEFT JOIN entry_image ON (entry.path = entry_image.path)
-WHERE visibility = 'public'
+WHERE visibility = 'public' AND entry.path NOT LIKE '%.en'
 ORDER BY published_at DESC
 LIMIT ? OFFSET ?
 `
