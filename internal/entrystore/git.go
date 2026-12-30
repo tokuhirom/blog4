@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tokuhirom/blog4/db/admin/admindb"
@@ -65,6 +66,8 @@ type Git struct {
 	amazon   *admindb.Queries
 	now      func() time.Time
 	wake     chan struct{}
+
+	syncRequested atomic.Bool
 
 	syncErrMu sync.Mutex
 	syncErr   error

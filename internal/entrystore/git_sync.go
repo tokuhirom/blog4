@@ -25,7 +25,7 @@ func (g *Git) Run(ctx context.Context) {
 		case <-ticker.C:
 		case <-g.wake:
 		}
-		if time.Since(lastSync) >= entryindex.SyncInterval {
+		if g.syncRequested.Swap(false) || time.Since(lastSync) >= entryindex.SyncInterval {
 			lastSync = time.Now()
 			err := g.syncer.Sync(ctx)
 			g.setSyncError(err)
@@ -36,6 +36,12 @@ func (g *Git) Run(ctx context.Context) {
 		g.commitDue(ctx)
 		g.finishPublications(ctx)
 	}
+}
+
+// RequestSync は、次の定期確認を待たずに GitHub 側の変更を取り込むよう Run に頼む。完了は待たない。
+func (g *Git) RequestSync() {
+	g.syncRequested.Store(true)
+	g.wakeUp()
 }
 
 func (g *Git) setSyncError(err error) {

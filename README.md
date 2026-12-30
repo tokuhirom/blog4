@@ -143,11 +143,12 @@ Entries are Markdown files in a private repository, [tokuhirom/blog4-entries](ht
 - `ENTRIES_GITHUB_REPO`: `owner/name`. The server refuses to write to a public repository.
 - `ENTRIES_GITHUB_TOKEN`: a fine-grained personal access token limited to that repository, with read and write access to Contents.
 - `ENTRIES_GITHUB_BRANCH`: defaults to `main`.
+- `ENTRIES_GITHUB_WEBHOOK_SECRET`: optional. The secret of a webhook on that repository that sends push events to `/webhooks/github` as `application/json`.
 - `ENTRIES_DB_PATH`: the SQLite file. Keep it on a volume that survives restarts. Losing it loses edits that are not committed yet and logs everyone out. Everything else is loaded from the repository again.
 
 How it works:
 
-- The server checks the repository every minute, so files changed on GitHub appear on the site too.
+- Files changed on GitHub appear on the site too: within seconds with the webhook. The server also checks the repository every minute, in case the webhook is not set up or a delivery is lost.
 - Edits on the admin pages are saved to the SQLite file at once, and committed a minute after the last edit, every five minutes while editing continues, when the edit page is closed, and when the visibility changes.
 - When an entry was also changed on GitHub, nothing is overwritten: the edit page asks which version to keep.
 - Entries published by a commit get their `published_at`, OG image and WebSub notification just like those published on the admin pages.
