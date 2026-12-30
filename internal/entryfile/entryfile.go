@@ -18,6 +18,9 @@ const (
 	Dir = "entries"
 	ext = ".md"
 
+	// englishSuffix は英語版の記事のパスの末尾。公開ページ用のクエリ (db/public/queries) と検索にも同じ文字列がある。
+	englishSuffix = ".en"
+
 	delimiter = "---\n"
 
 	VisibilityPublic  = "public"
@@ -142,4 +145,15 @@ func EntryPath(filePath string) (string, bool) {
 	}
 	name, ok = strings.CutSuffix(name, ext)
 	return name, ok && name != ""
+}
+
+// EnglishPath は、記事の英語版を置くパスを返す。英語版も 1 件の記事として保存する。
+func EnglishPath(entryPath string) string {
+	return entryPath + englishSuffix
+}
+
+// OriginalPath は EnglishPath の逆。英語版のパスでなければ false を返す。
+func OriginalPath(entryPath string) (string, bool) {
+	original, ok := strings.CutSuffix(entryPath, englishSuffix)
+	return original, ok && original != ""
 }

@@ -121,7 +121,7 @@ func (g *Generator) GenerateOGImage(ctx context.Context, entry EntryInfo) (strin
 	// Generate S3 key with timestamp
 	now := time.Now()
 	key := fmt.Sprintf("og-images/%04d/%02d/%02d/%s.png",
-		now.Year(), now.Month(), now.Day(), now.Format("150405"))
+		now.Year(), now.Month(), now.Day(), now.Format("150405.000")) // 続けて生成しても同じ名前にならないように、ミリ秒まで入れる
 
 	// Upload to S3
 	metadata := map[string]string{

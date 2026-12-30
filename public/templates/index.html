@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{.Lang.Lang}}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta charset="UTF-8">
     <title>tokuhirom's blog</title>
-    <link rel="stylesheet" type="text/css" href="/static/main.css?3">
+    <link rel="stylesheet" type="text/css" href="/static/main.css?4">
     <style>
     </style>
     <link rel="alternate" type="application/rss+xml" title="RSS Feed" href="https://blog.64p.org/feed">
@@ -26,6 +26,7 @@
     <a href="/search" style="font-size: 0.9em; margin-left: 20px;">Search</a>
 </nav>
 <div class="wrapper">
+    {{template "lang_switch" .Lang}}
     <ul class="card-container">
         {{range $path, $entry := .Entries}}
         <li class="card">

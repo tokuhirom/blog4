@@ -1,18 +1,25 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{.Lang.Lang}}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="alternate" type="application/rss+xml" title="RSS Feed" href="https://blog.64p.org/feed">
-    <link rel="stylesheet" type="text/css" href="/static/main.css?3">
+    <link rel="stylesheet" type="text/css" href="/static/main.css?4">
     <meta charset="UTF-8">
     <title>{{.Title}} - tokuhirom's blog</title>
+
+    <link rel="canonical" href="{{.CanonicalURL}}">
+    {{if .HasEnglish}}
+    <link rel="alternate" hreflang="ja" href="{{.JapaneseURL}}">
+    <link rel="alternate" hreflang="en" href="{{.EnglishURL}}">
+    <link rel="alternate" hreflang="x-default" href="{{.JapaneseURL}}">
+    {{end}}
 
     <!-- Open Graph Protocol meta tags -->
     <meta property="og:type" content="article">
     <meta property="og:title" content="{{.Title}} - tokuhirom's blog">
     <meta property="og:description" content="{{.Description}}">
-    <meta property="og:url" content="{{.SiteBaseUrl}}/entry/{{.Path}}">
+    <meta property="og:url" content="{{.CanonicalURL}}">
     {{if .ImageUrl}}
     <meta property="og:image" content="{{.ImageUrl}}">
     {{end}}
@@ -83,6 +90,7 @@
     <a href="/search" style="font-size: 0.9em; margin-left: 20px;">Search</a>
 </nav>
 <div class="entry-content-detail">
+    {{if .HasEnglish}}{{template "lang_switch" .Lang}}{{end}}
     <h1 class="entry-title">{{.Title}}</h1>
     <p>{{.Body}}</p>
     <p class="published">Published: {{.PublishedAt}}</p>

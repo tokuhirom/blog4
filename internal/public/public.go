@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -16,11 +17,14 @@ import (
 	"github.com/gorilla/feeds"
 
 	"github.com/tokuhirom/blog4/internal"
+	"github.com/tokuhirom/blog4/internal/entryfile"
 	"github.com/tokuhirom/blog4/internal/utils"
 
 	"github.com/tokuhirom/blog4/db/public/publicdb"
 	"github.com/tokuhirom/blog4/internal/markdown"
 )
+
+const langSwitchTemplate = "public/templates/lang_switch.html"
 
 type TopPageData struct {
 	Page    int
@@ -30,6 +34,7 @@ type TopPageData struct {
 	Prev    int
 	Next    int
 	Query   string
+	Lang    LangSwitch
 }
 
 type EntryViewData struct {
@@ -61,7 +66,7 @@ func summarizeEntry(body string, length int) string {
 
 func RenderTopPage(c *gin.Context, queries *publicdb.Queries) {
 	// Parse and execute the template
-	tmpl, err := template.ParseFiles("public/templates/index.html")
+	tmpl, err := template.ParseFiles("public/templates/index.html", langSwitchTemplate)
 	if err != nil {
 		slog.Error("failed to parse template", slog.String("template", "index.html"), slog.Any("error", err))
 		c.String(http.StatusInternalServerError, "Internal Server Error")
@@ -121,6 +126,11 @@ func RenderTopPage(c *gin.Context, queries *publicdb.Queries) {
 		})
 	}
 
+	lang := readerLang(c)
+	if err := localizeEntries(c.Request.Context(), queries, lang, viewData); err != nil {
+		slog.Error("failed to localize entries", slog.Int("page", page), slog.Any("error", err))
+	}
+
 	c.Status(http.StatusOK)
 	err = tmpl.Execute(c.Writer, TopPageData{
 		Page:    page,
@@ -130,6 +140,7 @@ func RenderTopPage(c *gin.Context, queries *publicdb.Queries) {
 		HasNext: hasNext,
 		Entries: viewData,
 		Query:   "",
+		Lang:    LangSwitch{Lang: lang, Path: "/"},
 	})
 	if err != nil {
 		slog.Error("failed to execute template", slog.String("template", "index.html"), slog.Int("page", page), slog.Any("error", err))
@@ -141,6 +152,12 @@ func RenderEntryPage(c *gin.Context, queries *publicdb.Queries, cfg *internal.Co
 	extractedPath := c.Param("filepath")
 	// Strip leading slash from wildcard parameter
 	extractedPath = strings.TrimPrefix(extractedPath, "/")
+
+	// 英語版は元の記事と同じ URL で見せる
+	if original, ok := entryfile.OriginalPath(extractedPath); ok {
+		c.Redirect(http.StatusMovedPermanently, (&url.URL{Path: "/entry/" + original, RawQuery: "lang=" + langEnglish}).String())
+		return
+	}
 
 	md := markdown.NewMarkdown(c.Request.Context(), queries)
 
@@ -164,22 +181,49 @@ func RenderEntryPage(c *gin.Context, queries *publicdb.Queries, cfg *internal.Co
 		return
 	}
 
-	body, err := md.Render(entryRow.Body)
+	// 英語版があれば、読者に合う方を見せる。日付と関連記事は元の記事のものを使う。
+	versions, err := englishVersions(c.Request.Context(), queries, []string{entryRow.Path})
+	if err != nil {
+		slog.Error("failed to get English version", slog.String("path", entryRow.Path), slog.Any("error", err))
+	}
+	preferred := readerLang(c)
+	lang := langJapanese
+	title, rawBody, imageUrl := entryRow.Title, entryRow.Body, entryRow.ImageUrl.String
+	english, hasEnglish := versions[entryRow.Path]
+	if hasEnglish && preferred == langEnglish {
+		lang = langEnglish
+		title, rawBody = english.Title, english.Body
+		if english.ImageUrl.String != "" {
+			imageUrl = english.ImageUrl.String
+		}
+	}
+	c.Header("Content-Language", lang)
+
+	body, err := md.Render(rawBody)
 	if err != nil {
 		slog.Error("failed to render markdown", slog.String("path", entryRow.Path), slog.Any("error", err))
 		c.String(http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
 
-	relatedEntries, err := getRelatedEntries(c.Request.Context(), queries, entryRow.Path, entryRow.Title)
+	related, err := getRelatedEntries(c.Request.Context(), queries, entryRow.Path, entryRow.Title)
 	if err != nil {
 		slog.Error("failed to get related entries", slog.String("path", entryRow.Path), slog.Any("error", err))
 	}
+	relatedEntries := make([]EntryViewData, len(related))
+	for i, entry := range related {
+		relatedEntries[i] = EntryViewData{Path: entry.Path, Title: entry.Title}
+	}
+	if err := localizeEntries(c.Request.Context(), queries, preferred, relatedEntries); err != nil {
+		slog.Error("failed to localize related entries", slog.String("path", entryRow.Path), slog.Any("error", err))
+	}
 
-	// Prepare OGP image URL
-	var imageUrl string
-	if entryRow.ImageUrl.Valid {
-		imageUrl = entryRow.ImageUrl.String
+	// 日本語版は、これまでに共有された URL を正規の URL にする
+	japaneseURL := cfg.SiteBaseUrl + "/entry/" + entryRow.Path
+	englishURL := japaneseURL + "?lang=" + langEnglish
+	canonicalURL := japaneseURL
+	if lang == langEnglish {
+		canonicalURL = englishURL
 	}
 
 	data := struct {
@@ -187,27 +231,33 @@ func RenderEntryPage(c *gin.Context, queries *publicdb.Queries, cfg *internal.Co
 		Body              template.HTML
 		PublishedAt       string
 		HasRelatedEntries bool
-		RelatedEntries    []publicdb.Entry
-		Path              string
+		RelatedEntries    []EntryViewData
 		Description       string
 		ImageUrl          string
-		SiteBaseUrl       string
 		PublishedAtISO    string
+		Lang              LangSwitch
+		HasEnglish        bool
+		CanonicalURL      string
+		JapaneseURL       string
+		EnglishURL        string
 	}{
-		Title:             entryRow.Title,
+		Title:             title,
 		Body:              body,
 		PublishedAt:       formattedDate,
 		HasRelatedEntries: len(relatedEntries) > 0,
 		RelatedEntries:    relatedEntries,
-		Path:              entryRow.Path,
-		Description:       summarizeEntry(entryRow.Body, 200),
+		Description:       summarizeEntry(rawBody, 200),
 		ImageUrl:          imageUrl,
-		SiteBaseUrl:       cfg.SiteBaseUrl,
 		PublishedAtISO:    publishedAtISO,
+		Lang:              LangSwitch{Lang: lang, Path: "/entry/" + entryRow.Path},
+		HasEnglish:        hasEnglish,
+		CanonicalURL:      canonicalURL,
+		JapaneseURL:       japaneseURL,
+		EnglishURL:        englishURL,
 	}
 
 	// Parse and execute the template
-	tmpl, err := template.ParseFiles("public/templates/entry.html")
+	tmpl, err := template.ParseFiles("public/templates/entry.html", langSwitchTemplate)
 	if err != nil {
 		slog.Error("failed to parse template", slog.String("template", "entry.html"), slog.String("path", extractedPath), slog.Any("error", err))
 		c.String(http.StatusInternalServerError, "Internal Server Error")
