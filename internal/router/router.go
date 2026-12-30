@@ -62,6 +62,10 @@ func BuildRouter(cfg internal.Config, store *entrystore.Git, publicDB *sql.DB, s
 		c.String(http.StatusOK, gitHash)
 	})
 
+	if cfg.EntriesGitHubWebhookSecret != "" {
+		r.POST("/webhooks/github", githubWebhook(cfg.EntriesGitHubWebhookSecret, store.RequestSync))
+	}
+
 	// Setup admin routes
 	adminGroup := r.Group("/admin")
 	admin.SetupAdminRoutes(adminGroup, store, sobsClient, cfg)

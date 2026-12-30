@@ -41,6 +41,9 @@ type Config struct {
 	EntriesGitHubRepo   string `env:"ENTRIES_GITHUB_REPO"` // owner/name
 	EntriesGitHubBranch string `env:"ENTRIES_GITHUB_BRANCH" envDefault:"main"`
 	EntriesGitHubToken  string `env:"ENTRIES_GITHUB_TOKEN"`
+	// EntriesGitHubWebhookSecret is the secret of the repository's push webhook. Without it the webhook
+	// is off, and changes on GitHub are found by polling only.
+	EntriesGitHubWebhookSecret string `env:"ENTRIES_GITHUB_WEBHOOK_SECRET"`
 	// EntriesDBPath is the SQLite file that holds a copy of that repository, edits that are not
 	// committed yet and login sessions.
 	EntriesDBPath string `env:"ENTRIES_DB_PATH"`
