@@ -2,11 +2,11 @@ package public
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"html/template"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -35,9 +35,19 @@ type TopPageData struct {
 	Next    int
 	Query   string
 	Lang    LangSwitch
+	Links   PageLinks
+	TopURL  string
+}
+
+// PageLinks は検索エンジンに伝える URL。日英両方のページがなければ JapaneseURL と EnglishURL は空。
+type PageLinks struct {
+	CanonicalURL string
+	JapaneseURL  string
+	EnglishURL   string
 }
 
 type EntryViewData struct {
+	URL         string
 	Path        string
 	Title       string
 	PublishedAt string
@@ -64,7 +74,7 @@ func summarizeEntry(body string, length int) string {
 	return body
 }
 
-func RenderTopPage(c *gin.Context, queries *publicdb.Queries) {
+func RenderTopPage(c *gin.Context, queries *publicdb.Queries, cfg *internal.Config, lang string) {
 	// Parse and execute the template
 	tmpl, err := template.ParseFiles("public/templates/index.html", langSwitchTemplate)
 	if err != nil {
@@ -84,15 +94,19 @@ func RenderTopPage(c *gin.Context, queries *publicdb.Queries) {
 		}
 	}
 
+	// 2 ページ目以降は、もう一方の言語に対応するページがない
+	if c.Query("lang") != "" || page == 1 {
+		if redirectToLang(c, lang, topURL) {
+			return
+		}
+	}
+
 	entriesPerPage := 60
 	offset := (page - 1) * entriesPerPage
 
-	entries, err := queries.SearchEntries(c.Request.Context(), publicdb.SearchEntriesParams{
-		Limit:  int64(entriesPerPage + 1),
-		Offset: int64(offset),
-	})
+	entries, err := listEntries(c.Request.Context(), queries, lang, int64(entriesPerPage+1), int64(offset))
 	if err != nil {
-		slog.Error("failed to search entries", slog.Int("page", page), slog.Any("error", err))
+		slog.Error("failed to list entries", slog.Int("page", page), slog.Any("error", err))
 		c.String(http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
@@ -118,18 +132,24 @@ func RenderTopPage(c *gin.Context, queries *publicdb.Queries) {
 		}
 
 		viewData = append(viewData, EntryViewData{
+			URL:         entryURL(lang, entry.Path),
 			Path:        entry.Path,
 			Title:       entry.Title,
 			PublishedAt: formattedDate,
 			TextPreview: summarizeEntry(entry.Body, 100),
-			ImageUrl:    entry.ImageUrl.String,
+			ImageUrl:    entry.ImageUrl,
 		})
 	}
 
-	lang := readerLang(c)
-	if err := localizeEntries(c.Request.Context(), queries, lang, viewData); err != nil {
-		slog.Error("failed to localize entries", slog.Int("page", page), slog.Any("error", err))
+	siteURL := strings.TrimSuffix(cfg.SiteBaseUrl, "/")
+	links := PageLinks{CanonicalURL: siteURL + topURL(lang)}
+	if page == 1 {
+		links.JapaneseURL = siteURL + topURL(langJapanese)
+		links.EnglishURL = siteURL + topURL(langEnglish)
+	} else {
+		links.CanonicalURL += "?page=" + strconv.Itoa(page)
 	}
+	c.Header("Content-Language", lang)
 
 	c.Status(http.StatusOK)
 	err = tmpl.Execute(c.Writer, TopPageData{
@@ -140,7 +160,9 @@ func RenderTopPage(c *gin.Context, queries *publicdb.Queries) {
 		HasNext: hasNext,
 		Entries: viewData,
 		Query:   "",
-		Lang:    LangSwitch{Lang: lang, Path: "/"},
+		Lang:    LangSwitch{Lang: lang, JapaneseURL: topURL(langJapanese), EnglishURL: topURL(langEnglish)},
+		Links:   links,
+		TopURL:  topURL(lang),
 	})
 	if err != nil {
 		slog.Error("failed to execute template", slog.String("template", "index.html"), slog.Int("page", page), slog.Any("error", err))
@@ -148,14 +170,43 @@ func RenderTopPage(c *gin.Context, queries *publicdb.Queries) {
 	}
 }
 
-func RenderEntryPage(c *gin.Context, queries *publicdb.Queries, cfg *internal.Config) {
+type listedEntry struct {
+	Path, Title, Body, ImageUrl string
+	PublishedAt                 sql.NullTime
+}
+
+// listEntries は lang の公開記事を新しい順に返す。英語では、英語版のある記事だけを返す。
+func listEntries(ctx context.Context, queries *publicdb.Queries, lang string, limit, offset int64) ([]listedEntry, error) {
+	var entries []listedEntry
+	if lang == langEnglish {
+		rows, err := queries.ListEnglishEntries(ctx, publicdb.ListEnglishEntriesParams{Limit: limit, Offset: offset})
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			entries = append(entries, listedEntry{Path: row.Path, Title: row.Title, Body: row.Body, ImageUrl: row.ImageUrl, PublishedAt: row.PublishedAt})
+		}
+		return entries, nil
+	}
+	rows, err := queries.SearchEntries(ctx, publicdb.SearchEntriesParams{Limit: limit, Offset: offset})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		entries = append(entries, listedEntry{Path: row.Path, Title: row.Title, Body: row.Body, ImageUrl: row.ImageUrl.String, PublishedAt: row.PublishedAt})
+	}
+	return entries, nil
+}
+
+// RenderEntryPage は記事を lang で表示する。英語版のない記事の英語の URL は 404 にする。
+func RenderEntryPage(c *gin.Context, queries *publicdb.Queries, cfg *internal.Config, lang string) {
 	extractedPath := c.Param("filepath")
 	// Strip leading slash from wildcard parameter
 	extractedPath = strings.TrimPrefix(extractedPath, "/")
 
-	// 英語版は元の記事と同じ URL で見せる
+	// 英語版のファイル名どおりの URL は、英語版の URL へ転送する
 	if original, ok := entryfile.OriginalPath(extractedPath); ok {
-		c.Redirect(http.StatusMovedPermanently, (&url.URL{Path: "/entry/" + original, RawQuery: "lang=" + langEnglish}).String())
+		c.Redirect(http.StatusMovedPermanently, entryURL(langEnglish, original))
 		return
 	}
 
@@ -181,17 +232,23 @@ func RenderEntryPage(c *gin.Context, queries *publicdb.Queries, cfg *internal.Co
 		return
 	}
 
-	// 英語版があれば、読者に合う方を見せる。日付と関連記事は元の記事のものを使う。
+	// 英語版でも、日付と関連記事は元の記事のものを使う
 	versions, err := englishVersions(c.Request.Context(), queries, []string{entryRow.Path})
 	if err != nil {
 		slog.Error("failed to get English version", slog.String("path", entryRow.Path), slog.Any("error", err))
+		c.String(http.StatusInternalServerError, "Internal Server Error")
+		return
 	}
-	preferred := readerLang(c)
-	lang := langJapanese
-	title, rawBody, imageUrl := entryRow.Title, entryRow.Body, entryRow.ImageUrl.String
 	english, hasEnglish := versions[entryRow.Path]
-	if hasEnglish && preferred == langEnglish {
-		lang = langEnglish
+	if hasEnglish && redirectToLang(c, lang, func(lang string) string { return entryURL(lang, entryRow.Path) }) {
+		return
+	}
+	title, rawBody, imageUrl := entryRow.Title, entryRow.Body, entryRow.ImageUrl.String
+	if lang == langEnglish {
+		if !hasEnglish {
+			c.Status(http.StatusNotFound)
+			return
+		}
 		title, rawBody = english.Title, english.Body
 		if english.ImageUrl.String != "" {
 			imageUrl = english.ImageUrl.String
@@ -212,18 +269,18 @@ func RenderEntryPage(c *gin.Context, queries *publicdb.Queries, cfg *internal.Co
 	}
 	relatedEntries := make([]EntryViewData, len(related))
 	for i, entry := range related {
-		relatedEntries[i] = EntryViewData{Path: entry.Path, Title: entry.Title}
+		relatedEntries[i] = EntryViewData{URL: entryURL(langJapanese, entry.Path), Path: entry.Path, Title: entry.Title}
 	}
-	if err := localizeEntries(c.Request.Context(), queries, preferred, relatedEntries); err != nil {
+	if err := localizeEntries(c.Request.Context(), queries, lang, relatedEntries); err != nil {
 		slog.Error("failed to localize related entries", slog.String("path", entryRow.Path), slog.Any("error", err))
 	}
 
-	// 日本語版は、これまでに共有された URL を正規の URL にする
-	japaneseURL := cfg.SiteBaseUrl + "/entry/" + entryRow.Path
-	englishURL := japaneseURL + "?lang=" + langEnglish
-	canonicalURL := japaneseURL
-	if lang == langEnglish {
-		canonicalURL = englishURL
+	langSwitch := LangSwitch{Lang: lang, JapaneseURL: entryURL(langJapanese, entryRow.Path), EnglishURL: entryURL(langEnglish, entryRow.Path)}
+	siteURL := strings.TrimSuffix(cfg.SiteBaseUrl, "/")
+	links := PageLinks{CanonicalURL: siteURL + entryURL(lang, entryRow.Path)}
+	if hasEnglish {
+		links.JapaneseURL = siteURL + langSwitch.JapaneseURL
+		links.EnglishURL = siteURL + langSwitch.EnglishURL
 	}
 
 	data := struct {
@@ -236,24 +293,20 @@ func RenderEntryPage(c *gin.Context, queries *publicdb.Queries, cfg *internal.Co
 		ImageUrl          string
 		PublishedAtISO    string
 		Lang              LangSwitch
-		HasEnglish        bool
-		CanonicalURL      string
-		JapaneseURL       string
-		EnglishURL        string
+		Links             PageLinks
+		TopURL            string
 	}{
 		Title:             title,
 		Body:              body,
 		PublishedAt:       formattedDate,
 		HasRelatedEntries: len(relatedEntries) > 0,
 		RelatedEntries:    relatedEntries,
-		Description:       summarizeEntry(rawBody, 200),
+		Description:       strings.Join(strings.Fields(summarizeEntry(rawBody, 200)), " "),
 		ImageUrl:          imageUrl,
 		PublishedAtISO:    publishedAtISO,
-		Lang:              LangSwitch{Lang: lang, Path: "/entry/" + entryRow.Path},
-		HasEnglish:        hasEnglish,
-		CanonicalURL:      canonicalURL,
-		JapaneseURL:       japaneseURL,
-		EnglishURL:        englishURL,
+		Lang:              langSwitch,
+		Links:             links,
+		TopURL:            topURL(lang),
 	}
 
 	// Parse and execute the template

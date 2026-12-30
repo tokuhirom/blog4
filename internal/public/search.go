@@ -60,6 +60,7 @@ func searchPublicEntries(ctx context.Context, db *sql.DB, query string, limit, o
 		if err := rows.Scan(&e.Path, &e.Title, &body, &publishedAt, &e.ImageUrl); err != nil {
 			return nil, false, fmt.Errorf("failed to search entries: %w", err)
 		}
+		e.URL = entryURL(langJapanese, e.Path)
 		e.TextPreview = summarizeEntry(body, 100)
 		if publishedAt.Valid {
 			e.PublishedAt = publishedAt.Time.Format("2006-01-02(Mon)")

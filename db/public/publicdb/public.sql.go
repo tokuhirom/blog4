@@ -282,6 +282,61 @@ func (q *Queries) GetRelatedEntries3(ctx context.Context, dstTitle string) ([]En
 	return items, nil
 }
 
+const listEnglishEntries = `-- name: ListEnglishEntries :many
+SELECT original.path, english.title, english.body, original.published_at,
+    COALESCE(english_image.url, original_image.url, '') image_url
+FROM entry original
+    INNER JOIN entry english ON (english.path = original.path || '.en')
+    LEFT JOIN entry_image english_image ON (english_image.path = english.path)
+    LEFT JOIN entry_image original_image ON (original_image.path = original.path)
+WHERE original.visibility = 'public' AND english.visibility = 'public'
+ORDER BY original.published_at DESC
+LIMIT ? OFFSET ?
+`
+
+type ListEnglishEntriesParams struct {
+	Limit  int64
+	Offset int64
+}
+
+type ListEnglishEntriesRow struct {
+	Path        string
+	Title       string
+	Body        string
+	PublishedAt sql.NullTime
+	ImageUrl    string
+}
+
+// The path and the date are those of the original entry
+func (q *Queries) ListEnglishEntries(ctx context.Context, arg ListEnglishEntriesParams) ([]ListEnglishEntriesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listEnglishEntries, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListEnglishEntriesRow
+	for rows.Next() {
+		var i ListEnglishEntriesRow
+		if err := rows.Scan(
+			&i.Path,
+			&i.Title,
+			&i.Body,
+			&i.PublishedAt,
+			&i.ImageUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const searchEntries = `-- name: SearchEntries :many
 SELECT entry.path, entry.title, entry.body, entry.visibility, entry.format, entry.published_at, entry.last_edited_at, entry.created_at, entry.updated_at, entry_image.url image_url
 FROM entry
