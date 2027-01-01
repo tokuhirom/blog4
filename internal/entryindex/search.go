@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/tokuhirom/blog4/internal/dataimage"
 )
 
 // 全文検索の索引。FTS5 の標準のトークナイザーは日本語を単語に分けられず、trigram は 2 文字以下の語を
@@ -83,7 +85,7 @@ func indexDoc(ctx context.Context, tx *sql.Tx, isDraft bool, path, title, body s
 		ON CONFLICT DO UPDATE SET path = excluded.path RETURNING id`, isDraft, path).Scan(&id)
 	if err == nil {
 		_, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO search_index (rowid, title, body) VALUES (?, ?, ?)",
-			id, bigrams(title), bigrams(body))
+			id, bigrams(title), bigrams(dataimage.Strip(body)))
 	}
 	if err != nil {
 		return fmt.Errorf("failed to index %s: %w", path, err)

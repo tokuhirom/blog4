@@ -130,6 +130,36 @@ func TestFeed(t *testing.T) {
 	assert.Equal(t, "/feed", old.Header().Get("Location"))
 }
 
+func TestEmbeddedImage(t *testing.T) {
+	handler, db := testutil.NewApp(t, nil)
+	testutil.InsertEntry(t, db, testutil.Entry{
+		Path: "embedded", Title: "Photo", Body: "写真です\n\n![猫][cat]\n\n[cat]: data:image/webp;base64,UklGRzzz\n",
+		Public: true, PublishedAt: time.Now().Add(-time.Hour),
+	})
+
+	// 記事とフィードの HTML には画像が出る
+	page := get(handler, "/entry/embedded").Body.String()
+	assert.Equal(t, 1, strings.Count(page, "UklGRzzz"))
+	assert.Contains(t, page, `<img src="data:image/webp;base64,UklGRzzz" alt="猫"`)
+
+	var feed struct {
+		Items []struct {
+			Description string `xml:"description"`
+			Content     string `xml:"encoded"`
+		} `xml:"channel>item"`
+	}
+	require.NoError(t, xml.Unmarshal(get(handler, "/feed").Body.Bytes(), &feed))
+	require.Len(t, feed.Items, 1)
+	assert.Contains(t, feed.Items[0].Description, "写真です")
+	assert.NotContains(t, feed.Items[0].Description, "base64")
+	assert.Contains(t, feed.Items[0].Content, `src="data:image/webp;base64,UklGRzzz"`)
+
+	// 一覧と検索には画像のデータが混ざらない
+	assert.NotContains(t, get(handler, "/").Body.String(), "base64")
+	assert.Empty(t, resultPaths(get(handler, "/search?q=zzz").Body.String()))
+	assert.Equal(t, []string{"embedded"}, resultPaths(get(handler, "/search?q="+url.QueryEscape("写真")).Body.String()))
+}
+
 func TestSearch(t *testing.T) {
 	handler, db := testutil.NewApp(t, nil)
 	jst := time.FixedZone("Asia/Tokyo", 9*60*60)
