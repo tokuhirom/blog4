@@ -18,9 +18,6 @@ type Markdown struct {
 	md goldmark.Markdown
 }
 
-type WikiLinkResolver struct {
-}
-
 // NewPreviewMarkdown creates a Markdown renderer for preview purposes.
 // It does not require database queries - ASIN links render as fallback text.
 func NewPreviewMarkdown(ctx context.Context) *Markdown {
@@ -34,9 +31,6 @@ func NewPreviewMarkdown(ctx context.Context) *Markdown {
 			&AsinLink{
 				Context: ctx,
 				Queries: nil,
-			},
-			&WikiLink{
-				Context: ctx,
 			},
 		),
 		goldmark.WithRendererOptions(
@@ -59,9 +53,6 @@ func NewMarkdown(ctx context.Context, queries *publicdb.Queries) *Markdown {
 			&AsinLink{
 				Context: ctx,
 				Queries: queries,
-			},
-			&WikiLink{
-				Context: ctx,
 			},
 		),
 		goldmark.WithRendererOptions(

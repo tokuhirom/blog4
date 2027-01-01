@@ -359,15 +359,15 @@ func TestUpdateVisibility(t *testing.T) {
 
 func TestDeleteEntry(t *testing.T) {
 	c := newLoggedInClient(t, nil)
-	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "gone", Title: "Gone", Body: "[[Kept]]", Image: "https://example.com/a.png"})
-	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "kept", Title: "Kept", Body: "[[Gone]]"})
+	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "gone", Title: "Gone", Body: "[Kept](/entry/kept)", Image: "https://example.com/a.png"})
+	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "kept", Title: "Kept", Body: "[Gone](/entry/gone)"})
 
 	res := c.sendJSON(http.MethodDelete, entryURL("delete", "gone"), nil)
 	require.Equal(t, http.StatusOK, res.Code)
 	assert.Equal(t, "/admin/entries/search", decode(t, res).Redirect)
 
 	assert.Equal(t, 0, c.count("SELECT COUNT(*) FROM entry WHERE path = 'gone'"))
-	assert.Equal(t, 0, c.count("SELECT COUNT(*) FROM entry_link WHERE src_path = 'gone'"))
+	assert.Equal(t, 0, c.count("SELECT COUNT(*) FROM entry_reference WHERE src_path = 'gone'"))
 	assert.Equal(t, 0, c.count("SELECT COUNT(*) FROM entry_image"))
 	assert.Empty(t, c.db.Repo.File("entries/gone.md"))
 	assert.Equal(t, 1, c.count("SELECT COUNT(*) FROM entry WHERE path = 'kept'"))
@@ -433,10 +433,10 @@ func TestListEntries(t *testing.T) {
 	c := newLoggedInClient(t, nil)
 	now := time.Now().Truncate(time.Second)
 	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "older", Title: "Older", Body: "b", Image: "https://example.com/a.png", Public: true, UpdatedAt: now.Add(-2 * time.Hour)})
-	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "newer", Title: "Newer", Body: "# Head\n[[Wiki]] text </script>", UpdatedAt: now.Add(-time.Hour)})
+	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "newer", Title: "Newer", Body: "# Head\n[Link](/entry/older) text </script>", UpdatedAt: now.Add(-time.Hour)})
 
 	want := admin.APIEntryList{Entries: []admin.APIEntryCard{
-		{Path: "newer", Title: "Newer", BodyPreview: "Head Wiki text </script>", Visibility: "private"},
+		{Path: "newer", Title: "Newer", BodyPreview: "Head Link text </script>", Visibility: "private"},
 		{Path: "older", Title: "Older", BodyPreview: "b", Visibility: "public", ImageURL: "https://example.com/a.png"},
 	}}
 	assert.Equal(t, want, c.listEntries(""))

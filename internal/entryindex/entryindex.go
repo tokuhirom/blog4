@@ -17,7 +17,6 @@ import (
 	_ "modernc.org/sqlite" // database/sql のドライバー
 
 	"github.com/tokuhirom/blog4/internal/entryfile"
-	"github.com/tokuhirom/blog4/internal/entrylink"
 	"github.com/tokuhirom/blog4/internal/entryrepo"
 )
 
@@ -43,6 +42,10 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 		return nil, fmt.Errorf("failed to prepare %s: %w", path, err)
 	}
 	if err := addMissingColumns(ctx, db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := rebuildReferences(ctx, db); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -424,10 +427,8 @@ func (s *Syncer) insertEntry(ctx context.Context, tx *sql.Tx, name string, entry
 			return false, fmt.Errorf("failed to insert image of %s: %w", name, err)
 		}
 	}
-	for _, title := range entrylink.Extract(entry.Title, entry.Body) {
-		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO entry_link (src_path, dst_title) VALUES (?, ?)", entryPath, title); err != nil {
-			return false, fmt.Errorf("failed to insert link of %s: %w", name, err)
-		}
+	if err := insertReferences(ctx, tx, entryPath, entry.Body); err != nil {
+		return false, err
 	}
 	if err := indexDoc(ctx, tx, false, entryPath, entry.Title, entry.Body); err != nil {
 		return false, err

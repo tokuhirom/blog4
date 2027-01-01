@@ -28,11 +28,11 @@ func getAs(handler http.Handler, target, acceptLanguage, cookie string) *httptes
 func insertTranslated(t *testing.T, db *testutil.DB) {
 	t.Helper()
 	testutil.InsertEntry(t, db, testutil.Entry{
-		Path: "2026/01/02/030405", Title: "日本語の題", Body: "日本語の本文 [[Other]]", Image: "https://example.com/ja.png", Public: true,
+		Path: "2026/01/02/030405", Title: "日本語の題", Body: "日本語の本文 [Other](/entry/other)", Image: "https://example.com/ja.png", Public: true,
 		PublishedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
 	})
 	testutil.InsertEntry(t, db, testutil.Entry{
-		Path: "2026/01/02/030405.en", Title: "English title", Body: "english body [[Other]]", Image: "https://example.com/en.png", Public: true,
+		Path: "2026/01/02/030405.en", Title: "English title", Body: "english body [Other](/entry/other)", Image: "https://example.com/en.png", Public: true,
 	})
 	testutil.InsertEntry(t, db, testutil.Entry{Path: "other", Title: "Other", Body: "x", Public: true})
 }
@@ -175,7 +175,7 @@ func TestListsShowTranslatedEntryOnce(t *testing.T) {
 	assert.Contains(t, second, `<a href="/en/?page=1">`)
 
 	// 検索は、どちらの言語版に一致しても 1 件にまとめ、読者の言語で出す
-	for _, query := range []string{"english", "%E6%97%A5%E6%9C%AC", "[[Other]]"} {
+	for _, query := range []string{"english", "%E6%97%A5%E6%9C%AC", "[Other]"} {
 		html := getAs(handler, "/search?q="+query, "ja", "").Body.String()
 		assert.Equal(t, 1, strings.Count(html, `class="card-link"`), query)
 		assert.Contains(t, html, `<a href="`+jaEntry+`" class="card-link">`, query)

@@ -25,13 +25,14 @@ CREATE TABLE IF NOT EXISTS entry_image
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE IF NOT EXISTS entry_link
+-- 本文にある、ほかの記事へのリンク。dst_path の記事があるとは限らない。
+CREATE TABLE IF NOT EXISTS entry_reference
 (
-    src_path  TEXT COLLATE NOCASE NOT NULL REFERENCES entry (path) ON DELETE CASCADE,
-    dst_title TEXT COLLATE NOCASE NOT NULL,
-    PRIMARY KEY (src_path, dst_title)
+    src_path TEXT COLLATE NOCASE NOT NULL REFERENCES entry (path) ON DELETE CASCADE,
+    dst_path TEXT COLLATE NOCASE NOT NULL,
+    PRIMARY KEY (src_path, dst_path)
 );
-CREATE INDEX IF NOT EXISTS entry_link_dst_title ON entry_link (dst_title);
+CREATE INDEX IF NOT EXISTS entry_reference_dst_path ON entry_reference (dst_path);
 
 CREATE TABLE IF NOT EXISTS amazon_cache
 (

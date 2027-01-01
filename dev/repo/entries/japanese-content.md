@@ -22,4 +22,4 @@ func main() {
 | 日本語入力 | 対応 |
 | 全文検索 | 対応 |
 
-[[Markdown Cheatsheet]] もご覧ください。
+[Markdown Cheatsheet](/entry/markdown-cheatsheet) もご覧ください。

@@ -30,7 +30,7 @@ gh pr create --title "fix: description" --body "..."
 
 ## Project Overview
 
-Blog4 is a full-stack blog application with a Preact-based admin interface, built with a Go backend and HTML templates. It features wiki-style linking, Amazon product integration, automated image generation, and PWA support with Web Share Target API for sharing content from Android devices.
+Blog4 is a full-stack blog application with a Preact-based admin interface, built with a Go backend and HTML templates. It features related entries, Amazon product integration, automated image generation, and PWA support with Web Share Target API for sharing content from Android devices.
 
 ## Development Setup
 
@@ -142,10 +142,9 @@ Preact-based admin interface with server-side rendering and JSON APIs:
 - `/search` has one URL and shows titles in the reader's language
 - Public queries that list entries must exclude `path LIKE '%.en'`; use `localizeEntries` to show the English titles. The feed is Japanese only
 
-### Wiki-Style Links
-- Pattern: `[[Entry Title]]` in markdown
-- Processed by `/markdown/wiki_link.go`
-- Two-hop link tracking in `twohop.go`
+### Related Entries
+- Entries link to each other with ordinary Markdown links to the entry URL. There is no `[[Entry Title]]` notation any more (adr/003)
+- "Related Entries" lists the entries this one links to and the entries that link to it. `/internal/entrylink` extracts the links into the `entry_reference` table, which is rebuilt at every start
 
 ### Amazon Product Links
 - Pattern: `[asin:B000000000:detail]`
