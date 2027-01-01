@@ -233,61 +233,35 @@ body {
         font-size: 14px;
     }
 
-    /* Entry Grid - Responsive */
+    /* Entry Grid - as many columns as fit, and 2 on phones
+       (the cover screen of the Galaxy Z Fold 8 is about 475px wide) */
     .entry-grid {
         display: grid;
         gap: 16px;
-        grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
     }
 
-    /* Responsive breakpoints matching Material-UI */
-    /* Very small screens (folded phones like Galaxy Z Fold) - 2 columns with smaller gap */
+    @media (max-width: 599px) {
+        .entry-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    /* Very small screens */
     @media (max-width: 340px) {
         .entry-grid {
-            grid-template-columns: repeat(2, 1fr);
             gap: 8px;
-        }
-        .entry-card {
-            max-width: none;
-            height: 160px;
         }
         .entry-card-content {
             padding: 8px;
         }
-        .entry-title {
-            font-size: 0.8rem;
-        }
-        .entry-body {
-            font-size: 0.7rem;
-        }
-    }
-
-    /* Small screens - 1 column for better readability */
-    @media (min-width: 341px) and (max-width: 599px) {
-        .entry-grid { grid-template-columns: repeat(1, 1fr); }
-    }
-
-    @media (min-width: 600px) and (max-width: 899px) {
-        .entry-grid { grid-template-columns: repeat(2, 1fr); }
-    }
-
-    @media (min-width: 900px) and (max-width: 1199px) {
-        .entry-grid { grid-template-columns: repeat(3, 1fr); }
-    }
-
-    @media (min-width: 1200px) and (max-width: 1535px) {
-        .entry-grid { grid-template-columns: repeat(4, 1fr); }
-    }
-
-    @media (min-width: 1536px) {
-        .entry-grid { grid-template-columns: repeat(6, 1fr); }
     }
 
     /* Entry Card - Material-UI Card matching */
     .entry-card {
         width: 100%;
-        max-width: 170px;
-        height: 170px;
+        /* Fits a 2-line title, the image and 3 lines of the body */
+        height: 180px;
         background: white;
         border-radius: 4px;
         box-shadow: 0 2px 1px -1px rgba(0,0,0,0.2),
@@ -323,6 +297,7 @@ body {
     }
 
     .entry-title {
+        flex-shrink: 0;
         font-size: 0.875rem;
         font-weight: 600;
         margin: 0 0 4px 0;
@@ -335,6 +310,7 @@ body {
     }
 
     .entry-image {
+        flex-shrink: 0;
         width: 100%;
         height: 60px;
         object-fit: cover;
@@ -350,7 +326,8 @@ body {
         text-overflow: ellipsis;
         display: -webkit-box;
         -webkit-box-orient: vertical;
-        flex-grow: 1;
+        /* Any other height than the clamped one cuts a line in half */
+        flex: none;
         line-height: 1.4;
     }
 
