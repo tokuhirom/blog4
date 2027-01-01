@@ -3,6 +3,7 @@ package admin
 import (
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"log/slog"
@@ -215,8 +216,20 @@ func (h *AdminHandler) HandleShareTarget(c *gin.Context) {
 	c.Redirect(http.StatusSeeOther, "/admin/entries/edit?path="+url.QueryEscape(path))
 }
 
-// RenderLoginPage displays the login page
+// RenderLoginPage displays the login page, or goes to the entry list if the user is already logged in
 func (h *AdminHandler) RenderLoginPage(c *gin.Context) {
+	c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
+	if sessionID := getSessionID(c.Request); sessionID != "" {
+		_, err := h.store.SessionUser(c.Request.Context(), sessionID)
+		if err == nil {
+			c.Redirect(http.StatusFound, "/admin/entries/search")
+			return
+		}
+		if !errors.Is(err, entrystore.ErrNotFound) {
+			slog.Error("failed to get session", slog.Any("error", err))
+		}
+	}
+
 	tmpl, err := template.ParseFiles("admin/templates/login.html")
 	if err != nil {
 		slog.Error("failed to parse login template", slog.Any("error", err))
