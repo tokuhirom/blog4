@@ -7,9 +7,7 @@
     <title>tokuhirom's blog</title>
     <link rel="canonical" href="{{.Links.CanonicalURL}}">
     {{if .Links.EnglishURL}}{{template "lang_links" .Links}}{{end}}
-    <link rel="stylesheet" type="text/css" href="/static/main.css?4">
-    <style>
-    </style>
+    <link rel="stylesheet" type="text/css" href="/static/main.css?5">
     <link rel="alternate" type="application/rss+xml" title="RSS Feed" href="https://blog.64p.org/feed">
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9032322815824634" crossorigin="anonymous"></script>
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-N48P264GB5"></script>
@@ -24,8 +22,8 @@
 </head>
 <body>
 <nav>
-    <a href="{{.TopURL}}">tokuhirom's blog</a>
-    <a href="/search" style="font-size: 0.9em; margin-left: 20px;">Search</a>
+    <a href="{{.TopURL}}" class="site-name">tokuhirom's blog</a>
+    <a href="/search" class="nav-search">Search</a>
 </nav>
 <div class="wrapper">
     {{template "lang_switch" .Lang}}
@@ -33,6 +31,7 @@
         {{range $path, $entry := .Entries}}
         <li class="card">
             <a href="{{$entry.URL}}" class="card-link">
+                <span class="published-date">{{$entry.PublishedAt}}</span>
                 <div class="entry-head">
                     <span class="entry-title">{{$entry.Title}}</span>
                 </div>
@@ -43,7 +42,6 @@
                 {{else}}
                 <div class="entry-text-preview">{{$entry.TextPreview}}</div>
                 {{end}}
-                <span class="published-date">{{$entry.PublishedAt}}</span>
             </a>
         </li>
         {{end}}
@@ -53,14 +51,14 @@
             {{if .HasPrev}}
             <a href="{{.TopURL}}?page={{.Prev}}">Prev</a>
             {{else}}
-            Prev
+            <span>Prev</span>
             {{end}}
         </div>
         <div class="next">
             {{if .HasNext}}
             <a href="{{.TopURL}}?page={{.Next}}">Next</a>
             {{else}}
-            Next
+            <span>Next</span>
             {{end}}
         </div>
     </div>

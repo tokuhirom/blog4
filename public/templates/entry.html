@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="alternate" type="application/rss+xml" title="RSS Feed" href="https://blog.64p.org/feed">
-    <link rel="stylesheet" type="text/css" href="/static/main.css?4">
+    <link rel="stylesheet" type="text/css" href="/static/main.css?5">
     <meta charset="UTF-8">
     <title>{{.Title}} - tokuhirom's blog</title>
 
@@ -34,44 +34,6 @@
     <meta name="twitter:image" content="{{.ImageUrl}}">
     {{end}}
 
-    <style>
-        .share-buttons {
-            display: flex;
-            gap: 12px;
-            justify-content: center;
-            margin: 30px 0;
-            flex-wrap: wrap;
-        }
-        .share-button {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            padding: 12px 24px;
-            border-radius: 25px;
-            text-decoration: none;
-            font-weight: 600;
-            font-size: 0.95em;
-            transition: all 0.3s ease;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-        }
-        .share-button:hover {
-            transform: translateY(-3px);
-            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
-        }
-        .share-button-x {
-            background: linear-gradient(135deg, #1DA1F2 0%, #0d8bd9 100%);
-            color: white;
-        }
-        .share-button-hatena {
-            background: linear-gradient(135deg, #00A4DE 0%, #008bb8 100%);
-            color: white;
-        }
-        .share-button svg {
-            width: 18px;
-            height: 18px;
-            fill: currentColor;
-        }
-    </style>
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9032322815824634" crossorigin="anonymous"></script>
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-N48P264GB5"></script>
     <script>
@@ -85,14 +47,14 @@
 </head>
 <body>
 <nav>
-    <a href="{{.TopURL}}">tokuhirom's blog</a>
-    <a href="/search" style="font-size: 0.9em; margin-left: 20px;">Search</a>
+    <a href="{{.TopURL}}" class="site-name">tokuhirom's blog</a>
+    <a href="/search" class="nav-search">Search</a>
 </nav>
 <div class="entry-content-detail">
     {{if .Links.EnglishURL}}{{template "lang_switch" .Lang}}{{end}}
     <h1 class="entry-title">{{.Title}}</h1>
-    <p>{{.Body}}</p>
-    <p class="published">Published: {{.PublishedAt}}</p>
+    <p class="published"><time datetime="{{.PublishedAtISO}}">{{.PublishedAt}}</time></p>
+    <div class="entry-body">{{.Body}}</div>
 
     <div class="share-buttons">
         <a href="#" class="share-button share-button-x" id="share-x" target="_blank" rel="noopener noreferrer">

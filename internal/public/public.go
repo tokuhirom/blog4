@@ -139,8 +139,8 @@ func RenderTopPage(c *gin.Context, queries *publicdb.Queries, cfg *internal.Conf
 			Path:        entry.Path,
 			Title:       entry.Title,
 			PublishedAt: formattedDate,
-			TextPreview: summarizeEntry(entry.Body, 100),
-			ImageUrl:    entry.ImageUrl,
+			TextPreview: cardPreview(entry.Body),
+			ImageUrl:    cardImage(entry.ImageUrl),
 		})
 	}
 

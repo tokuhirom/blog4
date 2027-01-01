@@ -129,7 +129,7 @@ func TestTranslatedEntryPages(t *testing.T) {
 	for _, want := range []string{
 		`<html lang="ja">`, `<h1 class="entry-title">日本語の題</h1>`, "https://example.com/ja.png", `<a href="` + enEntry + `"`,
 		`<link rel="canonical" href="` + site + jaEntry + `">`, `<meta property="og:url" content="` + site + jaEntry + `">`,
-		`<meta property="og:locale" content="ja_JP">`, `<a href="/">tokuhirom`,
+		`<meta property="og:locale" content="ja_JP">`, `<a href="/" class="site-name">tokuhirom`,
 	} {
 		assert.Contains(t, ja, want)
 	}
@@ -137,7 +137,7 @@ func TestTranslatedEntryPages(t *testing.T) {
 	for _, want := range []string{
 		`<html lang="en">`, `<h1 class="entry-title">English title</h1>`, "https://example.com/en.png", `<a href="` + jaEntry + `"`,
 		`<link rel="canonical" href="` + site + enEntry + `">`, `<meta property="og:url" content="` + site + enEntry + `">`,
-		`<meta property="og:locale" content="en_US">`, `<a href="/en/">tokuhirom`,
+		`<meta property="og:locale" content="en_US">`, `<a href="/en/" class="site-name">tokuhirom`,
 	} {
 		assert.Contains(t, en, want)
 	}

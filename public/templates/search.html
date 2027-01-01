@@ -5,56 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex, nofollow">
     <title>Search - tokuhirom's blog</title>
-    <link rel="stylesheet" type="text/css" href="/static/main.css?4">
-    <style>
-        .search-container {
-            max-width: 800px;
-            margin: 40px auto;
-            padding: 0 20px;
-        }
-        .search-form {
-            display: flex;
-            gap: 10px;
-            margin-bottom: 30px;
-        }
-        .search-input {
-            flex: 1;
-            padding: 14px 20px;
-            font-size: 1.1em;
-            border: 3px solid #ffb3d9;
-            border-radius: 25px;
-            outline: none;
-            transition: all 0.3s ease;
-            background: #ffffff;
-            font-family: 'Hiragino Kaku Gothic ProN', 'Meiryo', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        }
-        .search-input:focus {
-            border-color: #ff8fab;
-            box-shadow: 0 4px 15px rgba(255, 107, 157, 0.2);
-        }
-        .search-button {
-            padding: 14px 32px;
-            font-size: 1.1em;
-            background: linear-gradient(135deg, #ff8fab 0%, #c084fc 100%);
-            color: white;
-            border: none;
-            border-radius: 25px;
-            cursor: pointer;
-            font-weight: 600;
-            transition: all 0.3s ease;
-            box-shadow: 0 4px 15px rgba(255, 107, 157, 0.3);
-        }
-        .search-button:hover {
-            transform: translateY(-3px);
-            box-shadow: 0 8px 25px rgba(255, 107, 157, 0.4);
-        }
-        .search-result-info {
-            text-align: center;
-            font-size: 1.1em;
-            color: #666;
-            margin: 30px 0;
-        }
-    </style>
+    <link rel="stylesheet" type="text/css" href="/static/main.css?5">
     <link rel="alternate" type="application/rss+xml" title="RSS Feed" href="https://blog.64p.org/feed">
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9032322815824634" crossorigin="anonymous"></script>
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-N48P264GB5"></script>
@@ -69,7 +20,7 @@
 </head>
 <body>
 <nav>
-    <a href="/">tokuhirom's blog</a>
+    <a href="/" class="site-name">tokuhirom's blog</a>
 </nav>
 <div class="search-container">
     <form class="search-form" action="/search" method="GET">
@@ -84,6 +35,7 @@
             {{range .Entries}}
             <li class="card">
                 <a href="{{.URL}}" class="card-link">
+                    <span class="published-date">{{.PublishedAt}}</span>
                     <div class="entry-head">
                         <span class="entry-title">{{.Title}}</span>
                     </div>
@@ -94,7 +46,6 @@
                     {{else}}
                     <div class="entry-text-preview">{{.TextPreview}}</div>
                     {{end}}
-                    <span class="published-date">{{.PublishedAt}}</span>
                 </a>
             </li>
             {{end}}
@@ -106,8 +57,8 @@
         {{end}}
         {{if or .HasPrev .HasNext}}
         <div class="pager">
-            <div class="prev">{{if .HasPrev}}<a href="/search?q={{.Query}}&amp;page={{.Prev}}">Prev</a>{{else}}Prev{{end}}</div>
-            <div class="next">{{if .HasNext}}<a href="/search?q={{.Query}}&amp;page={{.Next}}">Next</a>{{else}}Next{{end}}</div>
+            <div class="prev">{{if .HasPrev}}<a href="/search?q={{.Query}}&amp;page={{.Prev}}">Prev</a>{{else}}<span>Prev</span>{{end}}</div>
+            <div class="next">{{if .HasNext}}<a href="/search?q={{.Query}}&amp;page={{.Next}}">Next</a>{{else}}<span>Next</span>{{end}}</div>
         </div>
         {{end}}
     </div>
