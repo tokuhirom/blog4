@@ -17,6 +17,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/tokuhirom/blog4/internal/dataimage"
 	"github.com/tokuhirom/blog4/internal/entrystore"
 	"github.com/tokuhirom/blog4/internal/sobs"
 )
@@ -51,6 +52,8 @@ func getEntryPath(c *gin.Context) string {
 }
 
 func simplifyMarkdown(text string) string {
+	text = dataimage.Strip(text)
+
 	// Remove newlines
 	text = strings.ReplaceAll(text, "\n", " ")
 

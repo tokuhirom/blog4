@@ -155,6 +155,7 @@ Preact-based admin interface with server-side rendering and JSON APIs:
 - Generated automatically via worker (`entry_image_worker.go`)
 - Stored in S3-compatible storage
 - OG images are rendered in Go (`/internal/ogimage`)
+- Small images can be embedded in the body as `data:` URLs. Use `dataimage.Strip` (`/internal/dataimage`) wherever the body is used as plain text (search index, summaries, feed description)
 
 ## Common Development Tasks
 

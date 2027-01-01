@@ -17,6 +17,7 @@ import (
 	"github.com/gorilla/feeds"
 
 	"github.com/tokuhirom/blog4/internal"
+	"github.com/tokuhirom/blog4/internal/dataimage"
 	"github.com/tokuhirom/blog4/internal/entryfile"
 	"github.com/tokuhirom/blog4/internal/utils"
 
@@ -57,6 +58,8 @@ type EntryViewData struct {
 
 // summarizeEntry takes a string and returns a processed summary.
 func summarizeEntry(body string, length int) string {
+	body = dataimage.Strip(body)
+
 	// Replace [text](url) with text
 	reLink := regexp.MustCompile(`\[([^\[\]]*)]\([^()\s]*\)`)
 	body = reLink.ReplaceAllString(body, "$1")
@@ -355,7 +358,7 @@ func RenderFeed(c *gin.Context, queries *publicdb.Queries, cfg *internal.Config)
 		feed.Items = append(feed.Items, &feeds.Item{
 			Title:       entry.Title,
 			Link:        &feeds.Link{Href: "https://blog.64p.org/entry/" + entry.Path},
-			Description: entry.Body,
+			Description: dataimage.Strip(entry.Body),
 			Content:     string(render),
 			Created:     entry.PublishedAt.Time,
 		})
