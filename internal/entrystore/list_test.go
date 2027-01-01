@@ -68,3 +68,21 @@ func TestSearchFollowsChanges(t *testing.T) {
 	require.NoError(t, g.db.QueryRow("SELECT COUNT(*) FROM search_doc").Scan(&docs))
 	assert.Zero(t, docs)
 }
+
+// リポジトリに直接書いた記事には last_edited_at がないことがある。ほかの日時を使って、新しい順に並べる。
+func TestListEntriesWithoutLastEditedAt(t *testing.T) {
+	entry := func(title, dates string) string {
+		return "---\ntitle: " + title + "\nvisibility: private\n" + dates + "---\n\n本文\n"
+	}
+	g := newGitTest(t, map[string]string{
+		"entries/a.md": entry("作成日時だけ", "created_at: 2027-01-01T12:12:00+09:00\n"),
+		"entries/b.md": entry("公開日時だけ", "published_at: 2026-12-30T10:00:00+09:00\n"),
+		"entries/c.md": entry("作成日時と公開日時", "created_at: 2026-12-01T10:00:00+09:00\npublished_at: 2026-12-31T10:00:00+09:00\n"),
+		"entries/d.md": entry("編集日時が新しい", "created_at: 2026-01-01T10:00:00+09:00\npublished_at: 2026-01-01T10:00:00+09:00\nlast_edited_at: 2026-12-30T22:00:00+09:00\n"),
+		"entries/e.md": entry("編集日時が古い", "last_edited_at: 2026-12-29T18:00:00+09:00\n"),
+		"entries/z.md": entry("日時なし", ""),
+	})
+	want := []string{"作成日時だけ", "作成日時と公開日時", "編集日時が新しい", "公開日時だけ", "編集日時が古い", "日時なし"}
+	assert.Equal(t, want, g.search(""))
+	assert.Equal(t, want, g.search("本文"))
+}
