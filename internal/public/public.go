@@ -57,13 +57,13 @@ type EntryViewData struct {
 
 // summarizeEntry takes a string and returns a processed summary.
 func summarizeEntry(body string, length int) string {
+	// Replace [text](url) with text
+	reLink := regexp.MustCompile(`\[([^\[\]]*)]\([^()\s]*\)`)
+	body = reLink.ReplaceAllString(body, "$1")
+
 	// Remove URLs
 	reURL := regexp.MustCompile(`https?://\S+`)
 	body = reURL.ReplaceAllString(body, "")
-
-	// Replace [[foobar]] with foobar
-	reBrackets := regexp.MustCompile(`\[\[(.*?)]]`)
-	body = reBrackets.ReplaceAllString(body, "$1")
 
 	// Trim to the specified length without cutting multibyte characters
 	if utf8.RuneCountInString(body) > length {
@@ -263,7 +263,7 @@ func RenderEntryPage(c *gin.Context, queries *publicdb.Queries, cfg *internal.Co
 		return
 	}
 
-	related, err := getRelatedEntries(c.Request.Context(), queries, entryRow.Path, entryRow.Title)
+	related, err := queries.GetRelatedEntries(c.Request.Context(), entryRow.Path)
 	if err != nil {
 		slog.Error("failed to get related entries", slog.String("path", entryRow.Path), slog.Any("error", err))
 	}
@@ -322,53 +322,6 @@ func RenderEntryPage(c *gin.Context, queries *publicdb.Queries, cfg *internal.Co
 		slog.Error("failed to execute template", slog.String("template", "entry.html"), slog.String("path", extractedPath), slog.Any("error", err))
 		c.String(http.StatusInternalServerError, "Internal Server Error")
 	}
-}
-
-func getRelatedEntries(context context.Context, queries *publicdb.Queries, path string, title string) ([]publicdb.Entry, error) {
-	// 現在表示しているエントリがリンクしているページ
-	entries1, err := queries.GetRelatedEntries1(context, path)
-	if err != nil {
-		return []publicdb.Entry{}, fmt.Errorf("failed to get related entries1 for path %s: %w", path, err)
-	}
-	// 現在表示しているページにリンクしているページ
-	entries2, err := queries.GetRelatedEntries2(context, title)
-	if err != nil {
-		return []publicdb.Entry{}, fmt.Errorf("failed to get related entries2 for title %s: %w", title, err)
-	}
-	entries3, err := queries.GetRelatedEntries3(context, title)
-	if err != nil {
-		return []publicdb.Entry{}, fmt.Errorf("failed to get related entries3 for title %s: %w", title, err)
-	}
-
-	// Use a map to track unique paths
-	uniqueEntriesMap := make(map[string]publicdb.Entry)
-
-	// Helper function to add entries to the map
-	addUniqueEntries := func(entries []publicdb.Entry) {
-		for _, e := range entries {
-			if _, exists := uniqueEntriesMap[e.Path]; !exists {
-				uniqueEntriesMap[e.Path] = e
-			}
-		}
-	}
-
-	// Add entries from each slice
-	addUniqueEntries(entries1)
-	addUniqueEntries(entries2)
-	addUniqueEntries(entries3)
-
-	// Convert map values to a slice
-	uniqueEntries := make([]publicdb.Entry, 0, len(uniqueEntriesMap))
-	for _, entry := range uniqueEntriesMap {
-		if entry.Visibility != "public" {
-			// 保険的にvisibilityがpublicでないエントリは除外
-			slog.Error("unexpected non-public entry in related entries", slog.String("path", entry.Path), slog.String("visibility", string(entry.Visibility)))
-			continue // Skip this entry instead of exiting
-		}
-		uniqueEntries = append(uniqueEntries, entry)
-	}
-
-	return uniqueEntries, nil
 }
 
 func RenderFeed(c *gin.Context, queries *publicdb.Queries, cfg *internal.Config) {

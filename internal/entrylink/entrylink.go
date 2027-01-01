@@ -1,28 +1,31 @@
-// Package entrylink は本文の [[リンク]] を取り出す。関連記事の表示に使う。
+// Package entrylink は本文から、ほかの記事へのリンクを取り出す。関連記事の表示に使う。
 package entrylink
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/tokuhirom/blog4/internal/entryfile"
 )
 
-// maxTitleLength より長いものは、閉じ忘れなどでリンクになった文章とみなす
-const maxTitleLength = 300
+// entryURLPattern は記事の URL に一致する。ホスト名のない URL は、Markdown か HTML のリンク先だけを見る。
+var entryURLPattern = regexp.MustCompile(`(?:https?://blog\.64p\.org|\]\(|href=["'])/(?:en/)?entry/([^\s?#"'<>()\[\]]+)`)
 
-var wikiLinkPattern = regexp.MustCompile(`\[\[(.+?)]]`)
-
-// Extract は本文中の [[リンク]] のリンク先タイトルを出現順に返す。
-// 大文字小文字だけが違うものは重複とみなし、自分自身へのリンクは除く。
-func Extract(title, body string) []string {
-	seen := map[string]struct{}{strings.ToLower(title): {}}
+// Extract は、path の記事の本文 body にあるリンク先の記事のパスを、出現順に返す。
+// 英語版へのリンクは元の記事へのリンクとみなす。重複と、自分自身へのリンクは除く。
+func Extract(path, body string) []string {
+	seen := map[string]struct{}{normalize(path): {}}
 	var links []string
-	for _, match := range wikiLinkPattern.FindAllStringSubmatch(body, -1) {
-		link := strings.TrimSpace(match[1])
-		if link == "" || utf8.RuneCountInString(link) > maxTitleLength {
+	for _, match := range entryURLPattern.FindAllStringSubmatch(body, -1) {
+		link, err := url.PathUnescape(match[1])
+		if err != nil {
 			continue
 		}
-		key := strings.ToLower(link)
+		if original, ok := entryfile.OriginalPath(link); ok {
+			link = original
+		}
+		key := normalize(link)
 		if _, ok := seen[key]; ok {
 			continue
 		}
@@ -30,4 +33,12 @@ func Extract(title, body string) []string {
 		links = append(links, link)
 	}
 	return links
+}
+
+// normalize は、大文字小文字の違いと英語版かどうかを無視して比べるためのキーを返す
+func normalize(path string) string {
+	if original, ok := entryfile.OriginalPath(path); ok {
+		path = original
+	}
+	return strings.ToLower(path)
 }

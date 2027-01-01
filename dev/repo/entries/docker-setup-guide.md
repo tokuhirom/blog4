@@ -20,4 +20,4 @@ docker-compose up
 
 The sample entries are in `dev/repo`. Edits are kept in memory, so restarting the backend resets them.
 
-See also [[Getting Started with Blog4]].
+See also [Getting Started with Blog4](/entry/getting-started).

@@ -160,123 +160,32 @@ func (q *Queries) GetEntryByTitle(ctx context.Context, title string) (Entry, err
 	return i, err
 }
 
-const getRelatedEntries1 = `-- name: GetRelatedEntries1 :many
-SELECT dst_entry.path, dst_entry.title, dst_entry.body, dst_entry.visibility, dst_entry.format, dst_entry.published_at, dst_entry.last_edited_at, dst_entry.created_at, dst_entry.updated_at, dst_entry.ai_written
-FROM entry dst_entry
-         INNER JOIN entry_link ON (dst_entry.title = entry_link.dst_title)
-WHERE entry_link.src_path = ? AND dst_entry.visibility = 'public' AND dst_entry.path NOT LIKE '%.en'
+const getRelatedEntries = `-- name: GetRelatedEntries :many
+SELECT entry.path, entry.title
+FROM entry
+WHERE entry.path IN (SELECT outgoing.dst_path FROM entry_reference outgoing WHERE outgoing.src_path = ?1
+                     UNION
+                     SELECT incoming.src_path FROM entry_reference incoming WHERE incoming.dst_path = ?1)
+    AND entry.visibility = 'public' AND entry.path NOT LIKE '%.en'
+ORDER BY entry.published_at DESC
 `
 
-// Entries that this entry links to
-func (q *Queries) GetRelatedEntries1(ctx context.Context, srcPath string) ([]Entry, error) {
-	rows, err := q.db.QueryContext(ctx, getRelatedEntries1, srcPath)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Entry
-	for rows.Next() {
-		var i Entry
-		if err := rows.Scan(
-			&i.Path,
-			&i.Title,
-			&i.Body,
-			&i.Visibility,
-			&i.Format,
-			&i.PublishedAt,
-			&i.LastEditedAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.AiWritten,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+type GetRelatedEntriesRow struct {
+	Path  string
+	Title string
 }
 
-const getRelatedEntries2 = `-- name: GetRelatedEntries2 :many
-SELECT src_entry.path, src_entry.title, src_entry.body, src_entry.visibility, src_entry.format, src_entry.published_at, src_entry.last_edited_at, src_entry.created_at, src_entry.updated_at, src_entry.ai_written
-FROM entry src_entry
-         INNER JOIN entry_link ON (src_entry.path = entry_link.src_path)
-WHERE entry_link.dst_title = ? AND src_entry.visibility = 'public' AND src_entry.path NOT LIKE '%.en'
-`
-
-// Entries that link to this entry
-func (q *Queries) GetRelatedEntries2(ctx context.Context, dstTitle string) ([]Entry, error) {
-	rows, err := q.db.QueryContext(ctx, getRelatedEntries2, dstTitle)
+// Entries that this entry links to, and entries that link to this entry
+func (q *Queries) GetRelatedEntries(ctx context.Context, path string) ([]GetRelatedEntriesRow, error) {
+	rows, err := q.db.QueryContext(ctx, getRelatedEntries, path)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Entry
+	var items []GetRelatedEntriesRow
 	for rows.Next() {
-		var i Entry
-		if err := rows.Scan(
-			&i.Path,
-			&i.Title,
-			&i.Body,
-			&i.Visibility,
-			&i.Format,
-			&i.PublishedAt,
-			&i.LastEditedAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.AiWritten,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const getRelatedEntries3 = `-- name: GetRelatedEntries3 :many
-SELECT dst_entry.path, dst_entry.title, dst_entry.body, dst_entry.visibility, dst_entry.format, dst_entry.published_at, dst_entry.last_edited_at, dst_entry.created_at, dst_entry.updated_at, dst_entry.ai_written
-FROM entry dst_entry
-         INNER JOIN entry_link ON (dst_entry.title = entry_link.dst_title)
-WHERE entry_link.src_path IN (SELECT src_entry.title
-                              FROM entry src_entry
-                                       INNER JOIN entry_link ON (src_entry.title = entry_link.src_path)
-                              WHERE entry_link.dst_title = ?)
-    AND dst_entry.visibility = 'public' AND dst_entry.path NOT LIKE '%.en'
-`
-
-// Entries linked from the entries that link to this entry
-func (q *Queries) GetRelatedEntries3(ctx context.Context, dstTitle string) ([]Entry, error) {
-	rows, err := q.db.QueryContext(ctx, getRelatedEntries3, dstTitle)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Entry
-	for rows.Next() {
-		var i Entry
-		if err := rows.Scan(
-			&i.Path,
-			&i.Title,
-			&i.Body,
-			&i.Visibility,
-			&i.Format,
-			&i.PublishedAt,
-			&i.LastEditedAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.AiWritten,
-		); err != nil {
+		var i GetRelatedEntriesRow
+		if err := rows.Scan(&i.Path, &i.Title); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

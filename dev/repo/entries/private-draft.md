@@ -10,4 +10,4 @@ This is a private draft that is not visible on the public site.
 - [ ] Finish writing content
 - [ ] Review and publish
 
-See [[Getting Started with Blog4]].
+See [Getting Started with Blog4](/entry/getting-started).

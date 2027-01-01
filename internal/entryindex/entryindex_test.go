@@ -83,12 +83,12 @@ func file(title, body string) string {
 
 func TestSyncLoadsOnlyChanges(t *testing.T) {
 	db, source, syncer := newSyncer(t)
-	source.set("a", file("A", "[[B]]"))
+	source.set("a", file("A", "[B](/entry/dir/b)"))
 	source.set("dir/b", file("B", ""))
 	require.NoError(t, syncer.Sync(t.Context()))
 	assert.Equal(t, map[string]string{"a": "A", "dir/b": "B"}, titles(t, db))
 
-	related, err := publicdb.New(db).GetRelatedEntries1(t.Context(), "a")
+	related, err := publicdb.New(db).GetRelatedEntries(t.Context(), "a")
 	require.NoError(t, err)
 	require.Len(t, related, 1)
 	assert.Equal(t, "dir/b", related[0].Path)
@@ -100,7 +100,7 @@ func TestSyncLoadsOnlyChanges(t *testing.T) {
 	assert.Equal(t, []string{"entries/a.md", "entries/c.md"}, source.read)
 	assert.Equal(t, map[string]string{"a": "A2", "c": "C"}, titles(t, db))
 	var links int
-	require.NoError(t, db.QueryRow("SELECT COUNT(*) FROM entry_link").Scan(&links))
+	require.NoError(t, db.QueryRow("SELECT COUNT(*) FROM entry_reference").Scan(&links))
 	assert.Zero(t, links)
 
 	source.read = nil
@@ -122,7 +122,7 @@ func TestSyncSwapsTitles(t *testing.T) {
 func TestSyncKeepsPreviousVersionOfBrokenFiles(t *testing.T) {
 	db, source, syncer := newSyncer(t)
 	source.set("a", file("A", ""))
-	source.set("b", file("B", "[[A]]"))
+	source.set("b", file("B", "[A](/entry/a)"))
 	require.NoError(t, syncer.Sync(t.Context()))
 
 	source.set("a", "壊れたファイル")
@@ -190,6 +190,31 @@ func TestOpenAddsColumnsToFileOfPreviousVersion(t *testing.T) {
 		assert.False(t, aiWritten)
 		_, err = db.Exec("SELECT ai_written FROM draft")
 		require.NoError(t, err)
+		require.NoError(t, db.Close())
+	}
+}
+
+func TestOpenRebuildsReferences(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "entries.db")
+	db, err := entryindex.Open(t.Context(), path)
+	require.NoError(t, err)
+	// リンク先をタイトルで持っていた前の版のファイル
+	_, err = db.Exec(`INSERT INTO entry (path, title, body, visibility, format) VALUES
+			('a', 'A', '[B](https://blog.64p.org/entry/b)', 'public', 'mkdn'), ('b', 'B', 'x', 'public', 'mkdn');
+		INSERT INTO entry_reference (src_path, dst_path) VALUES ('b', 'stale');
+		CREATE TABLE entry_link (src_path TEXT NOT NULL REFERENCES entry (path) ON DELETE CASCADE, dst_title TEXT NOT NULL);
+		INSERT INTO entry_link (src_path, dst_title) VALUES ('a', 'B')`)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+
+	for range 2 {
+		db, err = entryindex.Open(t.Context(), path)
+		require.NoError(t, err)
+		var references string
+		require.NoError(t, db.QueryRow("SELECT group_concat(src_path || ' ' || dst_path) FROM entry_reference").Scan(&references))
+		assert.Equal(t, "a b", references)
+		_, err = db.Exec("SELECT 1 FROM entry_link")
+		require.Error(t, err)
 		require.NoError(t, db.Close())
 	}
 }

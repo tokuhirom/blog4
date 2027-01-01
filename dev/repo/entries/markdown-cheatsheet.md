@@ -39,7 +39,7 @@ Here's a quick reference for Markdown syntax supported in Blog4.
 ## Links
 
 - External link: `[Google](https://google.com)`
-- Wiki link: `[[Another Entry]]`
+- Link to another entry: `[Another Entry](/entry/another-entry)`
 - Amazon product: `[asin:B08N5WRWNW:detail]`
 
 ## Code Blocks
@@ -64,4 +64,4 @@ function hello() {
 ![Alt text](https://example.com/image.jpg)
 ```
 
-See also [[Getting Started with Blog4]].
+See also [Getting Started with Blog4](/entry/getting-started).

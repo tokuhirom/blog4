@@ -58,10 +58,6 @@ func simplifyMarkdown(text string) string {
 	re := regexp.MustCompile(`\[(.*?)\]\(.*?\)`)
 	text = re.ReplaceAllString(text, "$1")
 
-	// Remove wiki links [[text]] -> text
-	text = strings.ReplaceAll(text, "[[", "")
-	text = strings.ReplaceAll(text, "]]", "")
-
 	// Remove inline code
 	re = regexp.MustCompile("`.*?`")
 	text = re.ReplaceAllString(text, "")

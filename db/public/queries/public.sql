@@ -40,27 +40,12 @@ SELECT *
 FROM amazon_cache
 WHERE asin = ?;
 
--- name: GetRelatedEntries1 :many
-/* Entries that this entry links to */
-SELECT dst_entry.*
-FROM entry dst_entry
-         INNER JOIN entry_link ON (dst_entry.title = entry_link.dst_title)
-WHERE entry_link.src_path = ? AND dst_entry.visibility = 'public' AND dst_entry.path NOT LIKE '%.en';
-
--- name: GetRelatedEntries2 :many
-/* Entries that link to this entry */
-SELECT src_entry.*
-FROM entry src_entry
-         INNER JOIN entry_link ON (src_entry.path = entry_link.src_path)
-WHERE entry_link.dst_title = ? AND src_entry.visibility = 'public' AND src_entry.path NOT LIKE '%.en';
-
--- name: GetRelatedEntries3 :many
-/* Entries linked from the entries that link to this entry */
-SELECT dst_entry.*
-FROM entry dst_entry
-         INNER JOIN entry_link ON (dst_entry.title = entry_link.dst_title)
-WHERE entry_link.src_path IN (SELECT src_entry.title
-                              FROM entry src_entry
-                                       INNER JOIN entry_link ON (src_entry.title = entry_link.src_path)
-                              WHERE entry_link.dst_title = ?)
-    AND dst_entry.visibility = 'public' AND dst_entry.path NOT LIKE '%.en';
+-- name: GetRelatedEntries :many
+/* Entries that this entry links to, and entries that link to this entry */
+SELECT entry.path, entry.title
+FROM entry
+WHERE entry.path IN (SELECT outgoing.dst_path FROM entry_reference outgoing WHERE outgoing.src_path = sqlc.arg(path)
+                     UNION
+                     SELECT incoming.src_path FROM entry_reference incoming WHERE incoming.dst_path = sqlc.arg(path))
+    AND entry.visibility = 'public' AND entry.path NOT LIKE '%.en'
+ORDER BY entry.published_at DESC;
