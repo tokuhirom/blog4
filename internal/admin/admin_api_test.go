@@ -216,13 +216,26 @@ func TestLogin(t *testing.T) {
 		cookie := sessionCookie(res)
 		require.NotNil(t, cookie)
 		assert.True(t, cookie.HttpOnly)
-		assert.Equal(t, http.SameSiteStrictMode, cookie.SameSite)
+		assert.Equal(t, http.SameSiteLaxMode, cookie.SameSite)
 
 		c.cookie = cookie
 		page := c.get("/admin/entries/search")
 		assert.Equal(t, http.StatusOK, page.Code)
 		assert.Contains(t, page.Header().Get("Cache-Control"), "no-store")
 	})
+}
+
+func TestLoginPage(t *testing.T) {
+	c := newClient(t, nil)
+	assert.Equal(t, http.StatusOK, c.get("/admin/login").Code)
+
+	c.cookie = &http.Cookie{Name: "admin_session", Value: "unknown"}
+	assert.Equal(t, http.StatusOK, c.get("/admin/login").Code)
+
+	c = newLoggedInClient(t, nil)
+	res := c.get("/admin/login")
+	assert.Equal(t, http.StatusFound, res.Code)
+	assert.Equal(t, "/admin/entries/search", res.Header().Get("Location"))
 }
 
 func TestSessionCookieIsSecureOutsideLocalDev(t *testing.T) {

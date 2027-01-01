@@ -312,7 +312,10 @@ func (h *AdminHandler) APILogin(c *gin.Context) {
 		Path:     "/admin",
 		HttpOnly: true,
 		Secure:   h.isSecure,
-		SameSite: http.SameSiteStrictMode,
+		// With Strict, opening an admin page from a link on another site shows the login page even
+		// though the session is valid. Lax still keeps the cookie out of cross-site POST, PUT and
+		// DELETE requests, so GET routes must not change anything.
+		SameSite: http.SameSiteLaxMode,
 		Expires:  expires,
 		MaxAge:   int(time.Until(expires).Seconds()),
 	})
