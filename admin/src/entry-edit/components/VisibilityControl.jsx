@@ -1,5 +1,8 @@
 export function VisibilityControl({ visibility, onVisibilityChange }) {
-    const handleChange = (newVisibility) => {
+    const handleClick = (event, newVisibility) => {
+        // The browser selects the radio before asking. Undo that, so that the selection only
+        // moves once the change is saved, and stays put if it is cancelled or fails.
+        event.preventDefault();
         if (newVisibility === visibility) return;
         const msg = `Change visibility to ${newVisibility}?`;
         if (!confirm(msg)) return;
@@ -16,7 +19,7 @@ export function VisibilityControl({ visibility, onVisibilityChange }) {
                         name="visibility"
                         value="private"
                         checked={visibility === 'private'}
-                        onChange={() => handleChange('private')}
+                        onClick={(e) => handleClick(e, 'private')}
                     />
                     <span>Private</span>
                 </label>
@@ -26,7 +29,7 @@ export function VisibilityControl({ visibility, onVisibilityChange }) {
                         name="visibility"
                         value="public"
                         checked={visibility === 'public'}
-                        onChange={() => handleChange('public')}
+                        onClick={(e) => handleClick(e, 'public')}
                     />
                     <span>Public</span>
                 </label>
