@@ -388,7 +388,8 @@ body {
 /* ---------------------------------------------------- */
 .edit-container {
     display: grid;
-    grid-template-columns: 1fr 300px;
+    /* minmax(0, ...) keeps long code lines in the preview from widening the page */
+    grid-template-columns: minmax(0, 1fr) 300px;
     gap: 24px;
     max-width: 1400px;
 
@@ -490,6 +491,7 @@ body {
     .preview-content {
         line-height: 1.8;
         font-size: 16px;
+        overflow-wrap: anywhere;
     }
 
     .preview-content h1 { font-size: 2em; margin: 0.67em 0; border-bottom: 1px solid #eee; padding-bottom: 0.3em; }
@@ -505,6 +507,7 @@ body {
         overflow-x: auto;
         font-size: 14px;
         line-height: 1.5;
+        overflow-wrap: normal;
     }
 
     .preview-content code {
@@ -526,10 +529,15 @@ body {
         background: #f9f9f9;
     }
 
+    /* Wide tables scroll sideways on their own, as on the public pages */
     .preview-content table {
+        display: block;
+        width: max-content;
+        max-width: 100%;
+        overflow-x: auto;
         border-collapse: collapse;
-        width: 100%;
         margin: 16px 0;
+        overflow-wrap: normal;
     }
 
     .preview-content th,
@@ -537,6 +545,8 @@ body {
         border: 1px solid #ddd;
         padding: 8px 12px;
         text-align: left;
+        /* Japanese text can break anywhere, so without this a column shrinks to one character */
+        min-width: 7em;
     }
 
     .preview-content th {
@@ -544,8 +554,11 @@ body {
         font-weight: 600;
     }
 
-    .preview-content img {
+    .preview-content :is(img, svg, video, iframe) {
         max-width: 100%;
+    }
+
+    .preview-content :is(img, video) {
         height: auto;
         border-radius: 4px;
     }
@@ -671,7 +684,7 @@ body {
 
 @media (max-width: 900px) {
     .edit-container {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 
