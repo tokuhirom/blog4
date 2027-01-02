@@ -43,3 +43,31 @@ test('admin edit: create, auto-save, publish and delete an entry', async ({ page
     expect(await savedEntry(page, path)).toBeUndefined();
     expect((await page.request.get(`/entry/${path}`)).status()).toBe(404);
 });
+
+// 閉じた画面と開いた画面の Galaxy Z Fold 8、PC の幅
+for (const width of [475, 704, 932, 1280]) {
+    test(`admin edit: the preview fits in a ${width}px wide screen`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 });
+        await openNewEntry(page);
+        await page.locator('.cm-content').click();
+        await page.keyboard.insertText(
+            [
+                `https://example.com/${'a'.repeat(200)}`,
+                `\`\`\`\n${'long line '.repeat(40)}\n\`\`\``,
+                `| a | b |\n|---|---|\n| ${'x'.repeat(100)} | ${'y'.repeat(100)} |`,
+                '<svg width="2000" height="10"></svg>',
+            ].join('\n\n'),
+        );
+        await page.getByRole('button', { name: 'Preview' }).click();
+        await expect(page.locator('.preview-content table')).toBeVisible();
+
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+        // コードと表は、それぞれの中で横にスクロールできる
+        for (const selector of ['pre', 'table']) {
+            const scrolls = await page
+                .locator(`.preview-content ${selector}`)
+                .evaluate((el) => el.scrollWidth > el.clientWidth);
+            expect(scrolls, selector).toBe(true);
+        }
+    });
+}
