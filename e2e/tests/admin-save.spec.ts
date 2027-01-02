@@ -156,3 +156,26 @@ test('admin save: the AI-written mark is kept after reload', async ({ page }) =>
     await page.reload();
     await expect(mark).toBeChecked();
 });
+
+test('admin save: the visibility stays as it was when the change is cancelled or fails', async ({ page }) => {
+    await openNewEntry(page);
+    const privateRadio = page.getByRole('radio', { name: 'Private' });
+    const publicRadio = page.getByRole('radio', { name: 'Public' });
+    await expect(privateRadio).toBeChecked();
+
+    page.once('dialog', (dialog) => dialog.dismiss());
+    await publicRadio.click();
+    await expect(privateRadio).toBeChecked();
+
+    await page.route('**/admin/api/entries/visibility?*', (route) => route.abort());
+    page.on('dialog', (dialog) => dialog.accept());
+    await publicRadio.click();
+    await expect(page.getByText('Failed to update visibility')).toBeVisible();
+    await expect(privateRadio).toBeChecked();
+
+    // そのあとでも、やり直せば公開できる
+    await page.unroute('**/admin/api/entries/visibility?*');
+    await publicRadio.click();
+    await expect(publicRadio).toBeChecked();
+    await expect(page.getByText('View Public Page')).toBeVisible();
+});
