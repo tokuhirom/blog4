@@ -50,7 +50,7 @@ export async function uploadImage(file) {
     return res.json();
 }
 
-/** @returns {Promise<{state: string, message?: string, remote?: {title: string, body: string}}>} */
+/** @returns {Promise<{state: string, message?: string, remote?: {title: string, body: string}, file_url?: string}>} */
 export async function fetchSyncStatus(path) {
     const res = await fetch(`/admin/api/entries/sync?path=${encodeURIComponent(path)}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);

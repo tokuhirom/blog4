@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tokuhirom/blog4/internal"
 	"github.com/tokuhirom/blog4/internal/admin"
 	"github.com/tokuhirom/blog4/internal/entrystore"
 	"github.com/tokuhirom/blog4/internal/testutil"
@@ -44,4 +45,34 @@ func TestEditsReachRepository(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, c.sendJSON(http.MethodDelete, entryURL("delete", "entry"), nil).Code)
 	assert.Empty(t, c.db.Repo.File(name))
+}
+
+func TestSyncStatusLinksToFileOnGitHub(t *testing.T) {
+	fileURL := func(c *client, path string) string {
+		t.Helper()
+		res := c.get(entryURL("sync", path))
+		require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+		var status admin.APISyncStatusResponse
+		require.NoError(t, json.Unmarshal(res.Body.Bytes(), &status))
+		return status.FileURL
+	}
+
+	c := newLoggedInClient(t, func(cfg *internal.Config) {
+		cfg.EntriesGitHubRepo, cfg.EntriesGitHubBranch = "owner/entries", "main"
+	})
+	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "2027/01/02/140000", Title: "Title", Body: "old"})
+	testutil.InsertEntry(t, c.db, testutil.Entry{Path: "C# メモ", Title: "C#", Body: "x"})
+	assert.Equal(t, "https://github.com/owner/entries/blob/main/entries/2027/01/02/140000.md", fileURL(c, "2027/01/02/140000"))
+	assert.Equal(t, "https://github.com/owner/entries/blob/main/entries/C%23%20%E3%83%A1%E3%83%A2.md", fileURL(c, "C# メモ"))
+
+	// A new entry has no file until its first commit.
+	require.NoError(t, c.db.Store.CreateEntry(t.Context(), "new", "New", ""))
+	assert.Empty(t, fileURL(c, "new"))
+	_, err := c.db.Store.UpdateVisibility(t.Context(), "new", "public", c.token("new"))
+	require.NoError(t, err)
+	assert.Equal(t, "https://github.com/owner/entries/blob/main/entries/new.md", fileURL(c, "new"))
+
+	local := newLoggedInClient(t, nil)
+	testutil.InsertEntry(t, local.db, testutil.Entry{Path: "entry", Title: "Title", Body: "old"})
+	assert.Empty(t, fileURL(local, "entry"))
 }
