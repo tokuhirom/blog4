@@ -288,10 +288,16 @@ func (g *Git) SyncStatus(ctx context.Context, path string) (SyncStatus, error) {
 	if current, _ := s.current(); current == nil {
 		return SyncStatus{}, ErrNotFound
 	}
-	if !s.pending() {
-		return SyncStatus{State: SyncStateSynced}, nil
+	var filePath string
+	if s.fileSHA != "" {
+		if filePath, err = entryfile.FilePath(s.path); err != nil {
+			return SyncStatus{}, err
+		}
 	}
-	status := SyncStatus{State: SyncStatePending, Message: s.draft.problemMessage}
+	if !s.pending() {
+		return SyncStatus{State: SyncStateSynced, FilePath: filePath}, nil
+	}
+	status := SyncStatus{State: SyncStatePending, Message: s.draft.problemMessage, FilePath: filePath}
 	switch s.draft.problem {
 	case problemRetry:
 		status.State = SyncStateRetrying

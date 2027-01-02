@@ -46,6 +46,8 @@ type SyncStatus struct {
 	State   SyncState   `json:"state"`
 	Message string      `json:"message,omitempty"`
 	Remote  *RemoteFile `json:"remote,omitempty"`
+	// FilePath は GitHub にある記事ファイルのパス。まだ GitHub になければ空。
+	FilePath string `json:"-"`
 }
 
 // RemoteFile は競合した相手の内容

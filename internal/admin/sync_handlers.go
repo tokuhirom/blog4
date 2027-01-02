@@ -2,9 +2,11 @@ package admin
 
 import (
 	"net/http"
+	"net/url"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/tokuhirom/blog4/internal"
 	"github.com/tokuhirom/blog4/internal/entrystore"
 )
 
@@ -14,8 +16,24 @@ type APIResolveConflictRequest struct {
 	Keep string `json:"keep"`
 }
 
+// APISyncStatusResponse is the sync status of an entry.
+// FileURL is the page of its file on GitHub, empty while the file is not there.
+type APISyncStatusResponse struct {
+	entrystore.SyncStatus
+	FileURL string `json:"file_url,omitempty"`
+}
+
+// githubFileURL returns the page of a file in the entry repository, or "" if entries are not on GitHub.
+func githubFileURL(cfg internal.Config, filePath string) string {
+	if cfg.EntriesGitHubRepo == "" || filePath == "" {
+		return ""
+	}
+	u := url.URL{Scheme: "https", Host: "github.com", Path: "/" + cfg.EntriesGitHubRepo + "/blob/" + cfg.EntriesGitHubBranch + "/" + filePath}
+	return u.String()
+}
+
 // setupSyncRoutes は、GitHub への反映状況を扱う API を登録する
-func setupSyncRoutes(group *gin.RouterGroup, store *entrystore.Git) {
+func setupSyncRoutes(group *gin.RouterGroup, store *entrystore.Git, cfg internal.Config) {
 	group.GET("/api/entries/sync", func(c *gin.Context) {
 		path := getEntryPath(c)
 		status, err := store.SyncStatus(c.Request.Context(), path)
@@ -23,7 +41,7 @@ func setupSyncRoutes(group *gin.RouterGroup, store *entrystore.Git) {
 			respondStoreError(c, "get sync status", path, err)
 			return
 		}
-		c.JSON(http.StatusOK, status)
+		c.JSON(http.StatusOK, APISyncStatusResponse{SyncStatus: status, FileURL: githubFileURL(cfg, status.FilePath)})
 	})
 	group.POST("/api/entries/sync", func(c *gin.Context) {
 		path := getEntryPath(c)

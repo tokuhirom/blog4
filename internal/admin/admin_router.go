@@ -160,7 +160,7 @@ func SetupAdminRoutes(adminGroup *gin.RouterGroup, store *entrystore.Git, sobsCl
 	adminGroup.POST("/api/entries/preview", handler.APIPreviewMarkdown)
 	adminGroup.POST("/api/entries/upload", handler.UploadEntryImage)
 
-	setupSyncRoutes(adminGroup, store)
+	setupSyncRoutes(adminGroup, store, cfg)
 
 	adminGroup.GET("/repository", func(c *gin.Context) {
 		c.Redirect(http.StatusFound, "https://github.com/"+cfg.EntriesGitHubRepo)

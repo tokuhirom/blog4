@@ -49,7 +49,7 @@ function Conflict({ status, onResolve }) {
     );
 }
 
-/** Shows whether saved edits have reached GitHub, and lets the user settle conflicts. */
+/** Shows whether saved edits have reached GitHub, links to the file there, and lets the user settle conflicts. */
 export function SyncStatus({ path, onResolve }) {
     const [status, setStatus] = useState(null);
 
@@ -70,15 +70,23 @@ export function SyncStatus({ path, onResolve }) {
     }, [refresh]);
 
     if (!status) return null;
-    if (status.state === 'conflict') {
-        const handleResolve = async (keep) => {
-            if (await onResolve(keep)) await refresh();
-        };
-        return <Conflict status={status} onResolve={handleResolve} />;
-    }
+    const handleResolve = async (keep) => {
+        if (await onResolve(keep)) await refresh();
+    };
     return (
-        <p class={`sync-status sync-status-${status.state}`} role="status">
-            {describe(status)}
-        </p>
+        <div class="sync-row">
+            {status.state === 'conflict' ? (
+                <Conflict status={status} onResolve={handleResolve} />
+            ) : (
+                <p class={`sync-status sync-status-${status.state}`} role="status">
+                    {describe(status)}
+                </p>
+            )}
+            {status.file_url && (
+                <a class="github-link" href={status.file_url} target="_blank" rel="noopener">
+                    GitHub で開く
+                </a>
+            )}
+        </div>
     );
 }

@@ -76,7 +76,20 @@ body {
     text-decoration: underline;
 }
 
-/* Whether saved edits have reached GitHub */
+/* Whether saved edits have reached GitHub, and the link to the file there */
+.sync-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 16px;
+}
+
+.github-link {
+    padding: 8px 0;
+    font-size: 13px;
+    color: #1976d2;
+}
+
 .sync-status {
     margin: 0;
     font-size: 13px;
